@@ -459,6 +459,7 @@ def verify_runtime(
     *,
     asr_python: str | None,
     structure_python: str | None,
+    pitch_python: str | None = None,
 ) -> None:
     """Fail closed unless this runtime matches the selected captured producer.
 
@@ -482,8 +483,10 @@ def verify_runtime(
     python = (
         asr_python
         if operation in {"recognition", "alignment"}
+        else pitch_python
+        if operation == "pitch"
         else structure_python
-        if operation in {"structure", "pitch"}
+        if operation == "structure"
         else None
     )
     actual_packages = cache_versions.environment_revisions(python, tuple(packages))
@@ -514,6 +517,7 @@ def capture_manifest(
     model_assets: Mapping[str, Sequence[str]],
     asr_python: str | None,
     structure_python: str | None,
+    pitch_python: str | None = None,
     image_assets: Sequence[str] = (),
     image_root: str | Path | None = None,
 ) -> ProducerManifest:
@@ -591,7 +595,7 @@ def capture_manifest(
             ),
             ffmpeg,
             pitch_packages=cache_versions.environment_revisions(
-                structure_python, cache_versions.PITCH_PACKAGES
+                pitch_python, cache_versions.PITCH_PACKAGES
             ),
         ),
         versions={name: getattr(cache_versions, name) for name in _VERSION_NAMES},
