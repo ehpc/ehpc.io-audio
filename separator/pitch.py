@@ -1,26 +1,14 @@
 """Dependency-free pitch/word timeline contract shared by worker and web."""
 
-import io
 import json
-import sys
-import zipfile
-from array import array
-from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field, replace
-from math import floor, isfinite, log2, sqrt
-from statistics import median
+from math import floor, isfinite
 from typing import Literal
 
 from separator.lyrics import TranscriptWord
 
 NOTE_NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
-FRAME_SECONDS = 0.01
-MIN_NOTE_SECONDS = 0.08
-MIN_PERIODICITY = 0.21
-PITCH_HYSTERESIS_SEMITONES = 0.65
-MIN_RMS = 0.001  # -60 dBFS: CREPE can report confident pitches on digital silence.
-
-type FrameRegion = tuple[int, int]  # start frame, exclusive end frame
+MODEL = "MuScriptor/muscriptor-large"
 
 
 def note_name(midi: int) -> str:
@@ -33,9 +21,9 @@ class PitchNote:
     end_s: float
     midi: float
     frequency_hz: float
-    confidence: float
+    confidence: float | None
     note: str = field(init=False)
-    cents: float = field(init=False)
+    cents: float | None = field(init=False)
     word_indices: list[int] = field(default_factory=list)
 
     def __post_init__(self) -> None:
@@ -47,18 +35,26 @@ class PitchNote:
                     self.end_s,
                     self.midi,
                     self.frequency_hz,
-                    self.confidence,
                 )
             )
             or self.start_s < 0
             or self.end_s <= self.start_s
             or self.frequency_hz <= 0
-            or not 0 <= self.confidence <= 1
+            or (
+                self.confidence is not None
+                and (not isfinite(self.confidence) or not 0 <= self.confidence <= 1)
+            )
         ):
             raise ValueError("Invalid pitch note")
         nearest = floor(self.midi + 0.5)
         object.__setattr__(self, "note", note_name(nearest))
-        object.__setattr__(self, "cents", round((self.midi - nearest) * 100, 1))
+        object.__setattr__(
+            self,
+            "cents",
+            round((self.midi - nearest) * 100, 1)
+            if self.confidence is not None
+            else None,
+        )
 
 
 @dataclass(frozen=True)
@@ -68,10 +64,10 @@ class PitchTrack:
 
     def __post_init__(self) -> None:
         if any(
-            b.start_s < a.end_s
+            b.start_s < a.start_s
             for a, b in zip(self.notes, self.notes[1:], strict=False)
         ):
-            raise ValueError("Pitch notes must be ordered and non-overlapping")
+            raise ValueError("Pitch notes must be ordered by start time")
 
 
 @dataclass(frozen=True)
@@ -84,9 +80,9 @@ class PitchAnalysis:
     tempo_percent: float = 100.0
     timestamp_reference: Literal["output"] = "output"
     pitch_reference: Literal["output"] = "output"
-    model: str = "torchcrepe/full"
+    model: str = MODEL
     word_alignment: str | None = None
-    version: int = 1
+    version: int = 2
 
     def __post_init__(self) -> None:
         if (
@@ -137,132 +133,26 @@ def pitch_from_json(data: str) -> PitchAnalysis:
     return PitchAnalysis(**value)
 
 
-def segment_frames(
-    frequencies: list[float],
-    periodicities: list[float],
-    rms: list[float],
-    duration_s: float,
-    frame_s: float = FRAME_SECONDS,
-) -> list[PitchNote]:
-    """Stable semitone regions, not a score or polyphonic transcription.
-
-    Median smoothing and 65-cent transition hysteresis suppress vibrato chatter.
-    A region needs 80 ms of original voiced frames supporting its semitone.
-    Real unvoiced gaps remain gaps, including repeated same-pitch notes.
-    """
-    if not len(frequencies) == len(periodicities) == len(rms):
-        raise ValueError("Pitch frame arrays must have equal lengths")
-    pitches = [
-        69 + 12 * log2(hz / 440)
-        if isfinite(hz)
-        and hz > 0
-        and isfinite(probability)
-        and probability >= MIN_PERIODICITY
-        and level >= MIN_RMS
-        else None
-        for hz, probability, level in zip(frequencies, periodicities, rms, strict=True)
-    ]
-    smoothed = [
-        median([p for p in pitches[max(0, i - 5) : i + 6] if p is not None])
-        if pitch is not None
-        else None
-        for i, pitch in enumerate(pitches)
-    ]
-    regions: list[FrameRegion] = []
-    current: int | None = None
-    start = 0
-    for i, pitch in enumerate([*smoothed, None]):
-        target = (
-            None
-            if pitch is None
-            else (
-                current
-                if current is not None
-                and abs(pitch - current) < PITCH_HYSTERESIS_SEMITONES
-                else round(pitch)
-            )
-        )
-        if target != current:
-            if current is not None:
-                regions.append((start, i))
-            current, start = target, i
+def assemble_pitch_prediction(payload: bytes, label: str = "vocals") -> PitchAnalysis:
+    """Assemble model note events on the original source clock."""
+    value = json.loads(payload)
+    duration = value["duration_s"]
     notes = []
-    for start, end in regions:
-        raw_pitches = [pitch for pitch in pitches[start:end] if pitch is not None]
-        midi = median(raw_pitches)
-        semitone = floor(midi + 0.5)
-        supporting_frames = sum(
-            abs(pitch - semitone) < PITCH_HYSTERESIS_SEMITONES for pitch in raw_pitches
-        )
-        if supporting_frames * frame_s + 1e-9 < MIN_NOTE_SECONDS:
-            continue
-        onset = max(0.0, start * frame_s - frame_s / 2)
-        offset = min(duration_s, end * frame_s - frame_s / 2)
-        if offset - onset + 1e-9 < MIN_NOTE_SECONDS:
-            continue
+    for item in value["notes"]:
+        midi = item["midi"]
+        if type(midi) is not int or not 0 <= midi <= 127:
+            raise ValueError("Invalid model MIDI pitch")
         notes.append(
             PitchNote(
-                onset,
-                offset,
+                item["start_s"],
+                item["end_s"],
                 midi,
                 440 * 2 ** ((midi - 69) / 12),
-                median(periodicities[start:end]),
+                None,
             )
         )
-    return notes
-
-
-def _pitch_rms(
-    audio: Sequence[float], frame_count: int, sample_rate: int
-) -> list[float]:
-    """Original centered 64 ms RMS, with sequential float64 prefix sums."""
-    # This is np.pad(audio.astype(float64) ** 2, (512, 512)), followed
-    # by concatenate([0], cumsum(...)), without a NumPy web dependency.
-    cumulative = array("d", [0.0]) * (len(audio) + 1025)
-    total = 0.0
-    for index, sample in enumerate(audio, 513):
-        total += sample * sample
-        cumulative[index] = total
-    for index in range(len(audio) + 513, len(cumulative)):
-        cumulative[index] = total
-    hop_length = int(sample_rate * FRAME_SECONDS)
-    return [
-        sqrt(
-            (
-                cumulative[min(frame * hop_length + 1024, len(audio) + 1024)]
-                - cumulative[frame * hop_length]
-            )
-            / 1024
-        )
-        for frame in range(frame_count)
-    ]
-
-
-def assemble_pitch_prediction(payload: bytes, label: str = "vocals") -> PitchAnalysis:
-    """Assemble raw CREPE/PCM wire output on the VPS's original source clock."""
-    with zipfile.ZipFile(io.BytesIO(payload)) as archive:
-        metadata = json.loads(archive.read("metadata.json"))
-        arrays = []
-        for name in ("audio.f32", "pitch.f32", "periodicity.f32"):
-            values = array("f")
-            values.frombytes(archive.read(name))
-            if sys.byteorder != "little":
-                values.byteswap()
-            if not values or any(not isfinite(value) for value in values):
-                raise ValueError("Pitch prediction requires finite, nonempty arrays")
-            arrays.append(values)
-    audio, frequencies, periodicities = arrays
-    sample_rate = metadata["sample_rate"]
-    duration_s = metadata["duration_s"]
-    if sample_rate != 16000 or duration_s != len(audio) / sample_rate:
-        raise ValueError("Pitch PCM metadata does not match the canonical decoder")
-    if len(frequencies) != len(periodicities):
-        raise ValueError("Pitch frame arrays must have equal lengths")
-    levels = _pitch_rms(audio, len(frequencies), sample_rate)
-    notes = segment_frames(
-        frequencies.tolist(), periodicities.tolist(), levels, duration_s
-    )
-    return PitchAnalysis(duration_s, duration_s, [PitchTrack(label, notes)])
+    notes.sort(key=lambda note: note.start_s)
+    return PitchAnalysis(duration, duration, [PitchTrack(label, notes)])
 
 
 def transform_analysis(

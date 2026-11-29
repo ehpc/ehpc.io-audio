@@ -90,11 +90,15 @@ STRUCTURE = "songformer-short-tail-v1"
 STRUCTURE_MODEL = "ASLP-lab/SongFormer"
 STRUCTURE_REVISION = "a75880ed1b7375ac71860ec6c4fc9c899cf99515"
 STRUCTURE_SHA256 = "8dcabf4ea19973edd51b9e5794004775fa7e8de3ecfa07eb1dbce00f516ce7f7"
-PITCH = "torchcrepe-0.0.24-full-weighted-argmax-rms-gating-v1"
+PITCH_SOURCE_REVISION = "2d8f3289cd65b743fb2aee9ce78131214a744ca4"
+PITCH_MODEL_REVISION = "8809fdfbed2affa7ade94a7059e746e3880720e7"
+PITCH = (
+    f"muscriptor-{PITCH_SOURCE_REVISION}-large-{PITCH_MODEL_REVISION}-voice-events-v1"
+)
 ASR_PACKAGES = ("qwen-asr", "torch", "transformers", "librosa", "numpy", "soundfile")
 ALIGNMENT_PACKAGES = ("torch", "torchaudio", "uroman")
 STRUCTURE_PACKAGES = ("torch", "torchaudio", "transformers", "muq", "librosa", "numpy")
-PITCH_PACKAGES = ("torch", "torchcrepe", "numpy", "scipy")
+PITCH_PACKAGES = ("torch", "muscriptor", "numpy", "einops", "safetensors", "soundfile")
 
 # Independent discovery producer; never invalidates audio/ASR artifacts.
 SONG_SEARCH = "openrouter-chat-json-temp0-tokens256-no-reasoning-song-versions-plays-v3"

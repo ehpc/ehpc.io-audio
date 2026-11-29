@@ -1,8 +1,9 @@
 """Explicit, operator-invoked producer dependency build; never a deployment import.
 
-Run intentionally with an existing Modal app as build context::
+Run intentionally with an existing, lookup-addressable isolated admin app as
+build context (never a production inference app)::
 
-    python -m separator.build_image --app audio-separator-v2 --environment ehpc-audio
+    python -m separator.build_image --app isolated-admin --environment ehpc-audio
 
 This invokes a real Modal image build and may incur charges. Importing this module
 never builds or resolves an image. Normal deployments must use the captured
@@ -20,60 +21,23 @@ import argparse
 
 import modal
 
+from separator.cache_versions import PITCH_SOURCE_REVISION
+
 
 def build_producer_image(app: modal.App) -> modal.Image:
-    """Explicitly build the producer base using an already initialized app.
-
-    No functions/services are deployed, models downloaded, or inference invoked.
-    The returned image's object_id is provenance for subsequent exact-runtime
-    capture, not a cache identity. Application source is deliberately not attached.
-    """
-    image = (
-        # onnxruntime-gpu needs CUDA 12 + cuDNN 9 system libraries.
-        modal.Image.from_registry(
-            # Ubuntu 24.04 supplies FFmpeg 6+ with latency-compensated alimiter.
-            "nvidia/cuda:12.6.3-cudnn-runtime-ubuntu24.04",
-            # Separate from the Python 3.15 client: torch/torchaudio/onnxruntime-gpu
-            # do not yet publish cp315 wheels for this GPU dependency environment.
-            add_python="3.13",
-        )
-        # clang builds diffq's C extension (an audio-separator dependency).
-        .apt_install("ffmpeg", "clang", "python3.12-venv")
-        .pip_install(
-            "audio-separator[gpu]==0.44.1",
-            # librosa 1 removed audioread, which this separator version imports.
-            "librosa==0.11.0",
-            extra_index_url="https://download.pytorch.org/whl/cu124",
-        )
-        # SongFormer incorporates CC-BY-NC-4.0 MuQ weights. Noncommercial use only;
-        # commercial deployment needs separate rights clearance. Never install this
-        # dependency tree over the separator's ONNX GPU or singing-ASR environments.
+    """Build only the isolated pitch environment atop the retained producer."""
+    return (
+        modal.Image.from_id("im-tEk6TkOniS4zbFSdqBQsLv")
         .run_commands(
-            "python3.12 -m venv /opt/lyrics-structure",
-            "/opt/lyrics-structure/bin/pip install "
-            "torch==2.4.0 torchaudio==2.4.0 torchvision==0.19.0 "
-            "--index-url https://download.pytorch.org/whl/cu124",
-            "/opt/lyrics-structure/bin/pip install "
-            "torch==2.4.0 torchaudio==2.4.0 torchvision==0.19.0 "
-            "numpy==1.26.4 scipy==1.15.2 transformers==4.51.1 "
-            "huggingface-hub==0.33.5 safetensors==0.5.3 accelerate==1.5.2 "
-            "librosa==0.11.0 muq==0.1.0 nnAudio==0.3.3 easydict==1.13 x-clip==0.14.4 "
-            "omegaconf==2.3.0 ema-pytorch==0.7.7 x-transformers==2.4.14 "
-            "msaf==0.1.80 loguru==0.7.3",
-            "/opt/lyrics-structure/bin/pip install torchcrepe==0.0.24",
-        )
-        # Qwen ASR (Apache-2.0) requires transformers 4.57.6. MMS_FA alignment
-        # weights are CC-BY-NC-4.0, like MuQ above: noncommercial use only.
-        # Keep these dependencies isolated from SongFormer and ONNX.
-        .run_commands(
-            "python3.12 -m venv /opt/lyrics-reference",
-            "/opt/lyrics-reference/bin/pip install "
-            "torch==2.8.0 torchaudio==2.8.0 "
+            "/opt/lyrics-structure/bin/pip uninstall -y torchcrepe",
+            "python3.12 -m venv /opt/muscriptor",
+            "/opt/muscriptor/bin/pip install torch==2.8.0 torchaudio==2.8.0 "
             "--index-url https://download.pytorch.org/whl/cu128",
-            "/opt/lyrics-reference/bin/pip install qwen-asr==0.0.6 uroman==1.3.1.1",
+            "/opt/muscriptor/bin/pip install torch==2.8.0 torchaudio==2.8.0 "
+            f"'https://github.com/muscriptor/muscriptor/archive/{PITCH_SOURCE_REVISION}.tar.gz'",
         )
+        .build(app)
     )
-    return image.build(app)
 
 
 def main() -> None:

@@ -181,6 +181,57 @@ for (const width of [390, 1440]) {
   });
 }
 
+for (const width of [390, 1440]) {
+  test(`version 2 polyphonic voice notes remain truthful at ${width}px`, async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/');
+    const root = process.env.E2E_REPO_ROOT!;
+    const source = await readFile(resolve(root, 'tests/fixtures/auld-lang-syne-full.ogg'));
+    const fixture = JSON.parse(await readFile(resolve(root, 'frontend/e2e/fixtures/pitch-visual-window.json'), 'utf8'));
+    const base = fixture.pitch.tracks[0].notes[0];
+    fixture.pitch.version = 2;
+    fixture.pitch.model = 'MuScriptor/muscriptor-large';
+    fixture.pitch.tracks = [{ label: 'vocals', notes: [
+      { ...base, start_s: 1, end_s: 8, midi: 60, note: 'C4', frequency_hz: 261.625565, confidence: null, cents: null, word_indices: [] },
+      { ...base, start_s: 2, end_s: 4, midi: 72, note: 'C5', frequency_hz: 523.25113, confidence: null, cents: null, word_indices: [] },
+      { ...base, start_s: 2, end_s: 6, midi: 67, note: 'G4', frequency_hz: 391.9954, confidence: null, cents: null, word_indices: [] },
+    ] }];
+    const response = await page.request.post('/api/jobs', { headers: { Origin: process.env.E2E_BASE_URL! }, multipart: {
+      file: { name: 'voice.ogg', mimeType: 'audio/ogg', buffer: Buffer.concat([source, randomBytes(16)]) },
+      detect_pitch: 'true', pitch_semitones: '1.25', tempo_percent: '125',
+    } });
+    expect(response.ok()).toBe(true);
+    const id = (await response.json()).work_id as number;
+    execFileSync('uv', ['run', 'python', '-c', seed, String(id)], { cwd: root, input: JSON.stringify(fixture), env: { ...process.env, UV_NO_SYNC: '1', DATA_DIR: process.env.E2E_DATA_DIR! } });
+    await page.reload();
+    const view = page.getByRole('region', { name: 'Karaoke with pitches', exact: true });
+    const piano = page.getByRole('region', { name: 'Piano keyboard' });
+    const note = view.getByRole('button', { name: /^C4;/ });
+    await expect(note).not.toHaveAttribute('aria-label', /confidence|cents|NaN/);
+    await note.click();
+    await expect(view.locator('.pitch-selection')).toContainText('261.6 Hz nominal');
+    await expect(view.locator('.pitch-selection')).not.toContainText(/confidence|cents|NaN/);
+    const audio = view.locator('audio:not([hidden])');
+    await audio.evaluate(async (element: HTMLAudioElement) => { element.currentTime = 2.5; await element.play(); });
+    const c4 = piano.getByRole('button', { name: 'Piano C4', exact: true });
+    const c5 = piano.getByRole('button', { name: 'Piano C5', exact: true });
+    const g4 = piano.getByRole('button', { name: 'Piano G4', exact: true });
+    await expect(c4).toHaveAttribute('aria-pressed', 'true');
+    await expect(c5).toHaveAttribute('aria-pressed', 'true');
+    await expect(g4).toHaveAttribute('aria-pressed', 'true');
+    if (process.env.E2E_PITCH_PROOF_DIR) await page.screenshot({ path: `${process.env.E2E_PITCH_PROOF_DIR}/polyphony-${width}.png`, fullPage: true });
+    await audio.evaluate((element: HTMLAudioElement) => { element.currentTime = 4.5; });
+    await expect(c5).toHaveAttribute('aria-pressed', 'false');
+    await expect(c4).toHaveAttribute('aria-pressed', 'true');
+    await expect(g4).toHaveAttribute('aria-pressed', 'true');
+    await audio.evaluate((element: HTMLAudioElement) => { element.currentTime = 6.5; });
+    await expect(g4).toHaveAttribute('aria-pressed', 'false');
+    await expect(c4).toHaveAttribute('aria-pressed', 'true');
+    await audio.evaluate((element: HTMLAudioElement) => element.pause());
+  });
+}
+
 test('short song fills viewport and resizing preserves a held key', async ({ page }) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1440, height: 844 });

@@ -164,9 +164,9 @@ export interface PitchNoteDTO {
   end_s: number;
   midi: number;
   frequency_hz: number;
-  confidence: number;
+  confidence: number | null;
   note: string;
-  cents: number;
+  cents: number | null;
   word_indices: number[];
 }
 

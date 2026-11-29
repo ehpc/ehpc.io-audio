@@ -18,27 +18,75 @@
   },
   "assets": [
     {
-      "path": "vocals_mel_band_roformer.ckpt",
-      "sha256": "87201f4d31afb5bc79993230fc49446918425574db48c01c405e44f365c7559e",
-      "size_bytes": 913106900,
+      "path": "04573f0d-f3cf25b2.th",
+      "sha256": "f3cf25b222c4eed7cd49dd8b2c9597d50c18bd154090f7b919cfa5f93cf22c49",
+      "size_bytes": 84141271,
       "storage": "volume"
     },
     {
-      "path": "vocals_mel_band_roformer.yaml",
-      "sha256": "b958b29c8f7195f0d86bee6759a33980db675c4ecaf2fcaa80fa125828e6cd38",
-      "size_bytes": 944,
+      "path": "92cfc3b6-ef3bcb9c.th",
+      "sha256": "ef3bcb9c8b40d14ae5d51b6db2587339cc12c6b77c0be151ce6d69002e087bf2",
+      "size_bytes": 84141271,
       "storage": "volume"
     },
     {
-      "path": "melband_roformer_inst_v2.ckpt",
-      "sha256": "bd19766620f7d6f58fdf7aaada7e89907fe41bc64490ce3faa9a6dab15d6e1f2",
-      "size_bytes": 1574477088,
+      "path": "config_chorus_male_female_bs_roformer.yaml",
+      "sha256": "363ef6bef5f0fd89b69e6e0f90dcc102dec6aaeb6e55790cae1796bebdf5097e",
+      "size_bytes": 1847,
+      "storage": "volume"
+    },
+    {
+      "path": "config_mel_band_roformer_karaoke_gabox.yaml",
+      "sha256": "16b726891076fd0bebab9ce038240b51afb22b04eac6026a7f0356178dcb65b7",
+      "size_bytes": 1811,
       "storage": "volume"
     },
     {
       "path": "config_melbandroformer_inst_v2.yaml",
       "sha256": "4b902a7360a930c178edb4846b30e4e326aa1219d1b2daf660d46a311e0cd50b",
       "size_bytes": 921,
+      "storage": "volume"
+    },
+    {
+      "path": "d12395a8-e57c48e6.th",
+      "sha256": "e57c48e6b0e38af4f7118d7bd08c49f0a0c0edf7d09143bdd902ea0d237303e6",
+      "size_bytes": 84141271,
+      "storage": "volume"
+    },
+    {
+      "path": "dereverb_mel_band_roformer_anvuew.yaml",
+      "sha256": "1599d9ea717ea2b5b3bc55d936f752b8d0f67baaa3de95acd6d03259a2f37784",
+      "size_bytes": 1846,
+      "storage": "volume"
+    },
+    {
+      "path": "dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt",
+      "sha256": "9262877b87e9ebb0fb808a456b0a411fa677f5df31c8383c1254af531c078970",
+      "size_bytes": 913107578,
+      "storage": "volume"
+    },
+    {
+      "path": "download_checks.json",
+      "sha256": "d3622e1fa19c161d3cf704927711b453d593a3f1eb0f2e0838c3136907935151",
+      "size_bytes": 28267,
+      "storage": "volume"
+    },
+    {
+      "path": "f7e0c4bc-ba3fe64a.th",
+      "sha256": "ba3fe64ae8ef66ac9a4857222ce48efbdc5eb3ad375cb79dd13debee5aaa4066",
+      "size_bytes": 84141271,
+      "storage": "volume"
+    },
+    {
+      "path": "htdemucs_ft.yaml",
+      "sha256": "69470b8c1bbd674437b51bc9fb491327a10ab0396b702c93389b9cf750016346",
+      "size_bytes": 149,
+      "storage": "volume"
+    },
+    {
+      "path": "mdx_model_data.json",
+      "sha256": "1aca8f9bcc57233bc714029663a9ec2345d9c7721f91e5e08f46392a879c6a9a",
+      "size_bytes": 15358,
       "storage": "volume"
     },
     {
@@ -54,15 +102,15 @@
       "storage": "volume"
     },
     {
-      "path": "dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt",
-      "sha256": "9262877b87e9ebb0fb808a456b0a411fa677f5df31c8383c1254af531c078970",
-      "size_bytes": 913107578,
+      "path": "mel_band_roformer_karaoke_gabox_v2.ckpt",
+      "sha256": "ec34be50327aeaf1a996c27977f5c30d1ac80c0076d69683d3e5184c31ea29d3",
+      "size_bytes": 913090472,
       "storage": "volume"
     },
     {
-      "path": "dereverb_mel_band_roformer_anvuew.yaml",
-      "sha256": "1599d9ea717ea2b5b3bc55d936f752b8d0f67baaa3de95acd6d03259a2f37784",
-      "size_bytes": 1846,
+      "path": "melband_roformer_inst_v2.ckpt",
+      "sha256": "bd19766620f7d6f58fdf7aaada7e89907fe41bc64490ce3faa9a6dab15d6e1f2",
+      "size_bytes": 1574477088,
       "storage": "volume"
     },
     {
@@ -72,69 +120,15 @@
       "storage": "volume"
     },
     {
-      "path": "config_chorus_male_female_bs_roformer.yaml",
-      "sha256": "363ef6bef5f0fd89b69e6e0f90dcc102dec6aaeb6e55790cae1796bebdf5097e",
-      "size_bytes": 1847,
+      "path": "muscriptor/8809fdfbed2affa7ade94a7059e746e3880720e7/config.json",
+      "sha256": "16bedd02b18770e43740419b0d5777f231047e96e8987f498e8a1123c39c9852",
+      "size_bytes": 125,
       "storage": "volume"
     },
     {
-      "path": "mel_band_roformer_karaoke_gabox_v2.ckpt",
-      "sha256": "ec34be50327aeaf1a996c27977f5c30d1ac80c0076d69683d3e5184c31ea29d3",
-      "size_bytes": 913090472,
-      "storage": "volume"
-    },
-    {
-      "path": "config_mel_band_roformer_karaoke_gabox.yaml",
-      "sha256": "16b726891076fd0bebab9ce038240b51afb22b04eac6026a7f0356178dcb65b7",
-      "size_bytes": 1811,
-      "storage": "volume"
-    },
-    {
-      "path": "htdemucs_ft.yaml",
-      "sha256": "69470b8c1bbd674437b51bc9fb491327a10ab0396b702c93389b9cf750016346",
-      "size_bytes": 149,
-      "storage": "volume"
-    },
-    {
-      "path": "04573f0d-f3cf25b2.th",
-      "sha256": "f3cf25b222c4eed7cd49dd8b2c9597d50c18bd154090f7b919cfa5f93cf22c49",
-      "size_bytes": 84141271,
-      "storage": "volume"
-    },
-    {
-      "path": "92cfc3b6-ef3bcb9c.th",
-      "sha256": "ef3bcb9c8b40d14ae5d51b6db2587339cc12c6b77c0be151ce6d69002e087bf2",
-      "size_bytes": 84141271,
-      "storage": "volume"
-    },
-    {
-      "path": "d12395a8-e57c48e6.th",
-      "sha256": "e57c48e6b0e38af4f7118d7bd08c49f0a0c0edf7d09143bdd902ea0d237303e6",
-      "size_bytes": 84141271,
-      "storage": "volume"
-    },
-    {
-      "path": "f7e0c4bc-ba3fe64a.th",
-      "sha256": "ba3fe64ae8ef66ac9a4857222ce48efbdc5eb3ad375cb79dd13debee5aaa4066",
-      "size_bytes": 84141271,
-      "storage": "volume"
-    },
-    {
-      "path": "mdx_model_data.json",
-      "sha256": "1aca8f9bcc57233bc714029663a9ec2345d9c7721f91e5e08f46392a879c6a9a",
-      "size_bytes": 15358,
-      "storage": "volume"
-    },
-    {
-      "path": "vr_model_data.json",
-      "sha256": "6a2021b9aa355c10f845b68c73944d47bd9e1fdf37b8a584b14ce8f88b09bb2f",
-      "size_bytes": 4380,
-      "storage": "volume"
-    },
-    {
-      "path": "download_checks.json",
-      "sha256": "d3622e1fa19c161d3cf704927711b453d593a3f1eb0f2e0838c3136907935151",
-      "size_bytes": 28267,
+      "path": "muscriptor/8809fdfbed2affa7ade94a7059e746e3880720e7/model.safetensors",
+      "sha256": "ac4eb6ea87dfc26b6ca6b954c6b967ab87ad4c7d08e078b25214f13ed051f397",
+      "size_bytes": 5465642136,
       "storage": "volume"
     },
     {
@@ -336,14 +330,26 @@
       "storage": "volume"
     },
     {
-      "path": "lib/python3.12/site-packages/torchcrepe/assets/full.pth",
-      "sha256": "133225604dedd2e4005f8bbd1bd0a2ec073ba8b7a6cd31ff6d5edbbfa3539986",
-      "size_bytes": 88991291,
-      "storage": "image"
+      "path": "vocals_mel_band_roformer.ckpt",
+      "sha256": "87201f4d31afb5bc79993230fc49446918425574db48c01c405e44f365c7559e",
+      "size_bytes": 913106900,
+      "storage": "volume"
+    },
+    {
+      "path": "vocals_mel_band_roformer.yaml",
+      "sha256": "b958b29c8f7195f0d86bee6759a33980db675c4ecaf2fcaa80fa125828e6cd38",
+      "size_bytes": 944,
+      "storage": "volume"
+    },
+    {
+      "path": "vr_model_data.json",
+      "sha256": "6a2021b9aa355c10f845b68c73944d47bd9e1fdf37b8a584b14ce8f88b09bb2f",
+      "size_bytes": 4380,
+      "storage": "volume"
     }
   ],
   "format": 1,
-  "image_id": "im-tEk6TkOniS4zbFSdqBQsLv",
+  "image_id": "im-WJ7HhspwR5culKHzNNQvOv",
   "model_assets": {
     "dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt": [
       "dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt",
@@ -391,7 +397,8 @@
       "qwen-asr/torch/checkpoints/model.pt"
     ],
     "pitch": [
-      "lib/python3.12/site-packages/torchcrepe/assets/full.pth"
+      "muscriptor/8809fdfbed2affa7ade94a7059e746e3880720e7/config.json",
+      "muscriptor/8809fdfbed2affa7ade94a7059e746e3880720e7/model.safetensors"
     ],
     "recognition": [
       "qwen-asr/huggingface/hub/models--Qwen--Qwen3-ASR-1.7B/snapshots/7278e1e70fe206f11671096ffdd38061171dd6e5/chat_template.json",
@@ -405,6 +412,7 @@
       "qwen-asr/huggingface/hub/models--Qwen--Qwen3-ASR-1.7B/snapshots/7278e1e70fe206f11671096ffdd38061171dd6e5/tokenizer_config.json",
       "qwen-asr/huggingface/hub/models--Qwen--Qwen3-ASR-1.7B/snapshots/7278e1e70fe206f11671096ffdd38061171dd6e5/vocab.json"
     ],
+    "separation": [],
     "structure": [
       "songformer/huggingface/hub/models--ASLP-lab--SongFormer/snapshots/a75880ed1b7375ac71860ec6c4fc9c899cf99515/config.json",
       "songformer/huggingface/hub/models--ASLP-lab--SongFormer/snapshots/a75880ed1b7375ac71860ec6c4fc9c899cf99515/configuration_songformer.py",
@@ -453,10 +461,12 @@
       "transformers": "4.51.1"
     },
     "pitch_packages": {
-      "numpy": "1.26.4",
-      "scipy": "1.15.2",
-      "torch": "2.4.0+cu124",
-      "torchcrepe": "0.0.24"
+      "einops": "0.8.2",
+      "muscriptor": "0.4.0",
+      "numpy": "2.5.5",
+      "safetensors": "0.8.0",
+      "soundfile": "0.14.0",
+      "torch": "2.8.0+cu128"
     }
   },
   "versions": {
@@ -464,7 +474,7 @@
     "ALIGNMENT_MODEL": "torchaudio/MMS_FA",
     "ASR": "qwen3-asr-bf16-window25-batch2-tokens512-v1",
     "ASR_SAMPLE_RATE": 16000,
-    "PITCH": "torchcrepe-0.0.24-full-weighted-argmax-rms-gating-v1",
+    "PITCH": "muscriptor-2d8f3289cd65b743fb2aee9ce78131214a744ca4-large-8809fdfbed2affa7ade94a7059e746e3880720e7-voice-events-v1",
     "QWEN_MODEL": "Qwen/Qwen3-ASR-1.7B",
     "QWEN_REVISION": "7278e1e70fe206f11671096ffdd38061171dd6e5",
     "STEM": "audio-separator-0.44.1-mp3-defaults-v1",

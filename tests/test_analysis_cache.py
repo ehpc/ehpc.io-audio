@@ -3,7 +3,6 @@
 import io
 import json
 import wave
-import zipfile
 from array import array
 from collections import Counter
 from dataclasses import asdict, replace
@@ -257,23 +256,18 @@ def test_cached_raw_pitch_is_reassembled_without_inference(tmp_path):
     root = tmp_path / "cache"
     source = b"previously-analyzed-vocals"
     identity = digest(source)
-    frequencies = (
-        [0] * 20 + [815] + [932] * 6 + [467] * 4 + [0] * 10 + [932] * 12 + [0] * 38
-    )
-    stream = io.BytesIO()
-    with zipfile.ZipFile(stream, "w") as archive:
-        archive.writestr("audio.f32", (array("f", [0.2]) * 14400).tobytes())
-        archive.writestr("pitch.f32", array("f", frequencies).tobytes())
-        archive.writestr(
-            "periodicity.f32", (array("f", [0.8]) * len(frequencies)).tobytes()
-        )
-        archive.writestr(
-            "metadata.json", json.dumps({"sample_rate": 16000, "duration_s": 0.9})
-        )
-    raw = stream.getvalue()
+    raw = json.dumps(
+        {
+            "duration_s": 0.9,
+            "notes": [
+                {"start_s": 0.2, "end_s": 0.8, "midi": 69},
+                {"start_s": 0.4, "end_s": 0.525, "midi": 82},
+            ],
+        }
+    ).encode()
 
     def forbidden(*_args):
-        raise AssertionError("cached CREPE frames must not invoke inference")
+        raise AssertionError("cached MuScriptor notes must not invoke inference")
 
     context = processing.ProcessingContext(root, manifest, forbidden)
     path = root / "inference" / f"{context.key('pitch', identity)}.bin"
@@ -282,9 +276,9 @@ def test_cached_raw_pitch_is_reassembled_without_inference(tmp_path):
     result = context.stage(
         "pitch", source, "vocals.mp3", {}, identity, processing._pitch_result
     )
-    assert [note.note for note in result.tracks[0].notes] == ["A#5"]
-    assert result.tracks[0].notes[0].start_s == pytest.approx(0.405)
-    assert result.tracks[0].notes[0].end_s == pytest.approx(0.525)
+    assert [note.note for note in result.tracks[0].notes] == ["A4", "A#5"]
+    assert result.tracks[0].notes[1].start_s == pytest.approx(0.4)
+    assert result.tracks[0].notes[1].end_s == pytest.approx(0.525)
     assert path.read_bytes() == raw
 
 

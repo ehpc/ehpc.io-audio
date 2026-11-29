@@ -32,14 +32,20 @@ def _deployment_settings() -> tuple[str, GPUSelection]:
     """Keep production fixed; alternatives are isolated opt-ins."""
     test_gpu = os.environ.get("MODAL_TEST_GPU")
     if test_gpu is None:
-        return "audio-inference-v3", "L40S"
+        return "audio-inference-v4", "L40S"
     if test_gpu not in {"L4", "L40S", GPU_POOL_SELECTOR}:
         raise ValueError("Unsupported MODAL_TEST_GPU")
     target = os.environ.get("MODAL_APP_NAME", "")
     if (
         not target
         or target != target.strip()
-        or target in {"audio-separator", "audio-separator-v2", "audio-inference-v3"}
+        or target
+        in {
+            "audio-separator",
+            "audio-separator-v2",
+            "audio-inference-v3",
+            "audio-inference-v4",
+        }
     ):
         raise ValueError(
             "MODAL_TEST_GPU requires an explicit non-production MODAL_APP_NAME "
@@ -74,6 +80,7 @@ MODEL_CACHE = "/model-cache"
 TIMEOUT = 1200  # Preserve the existing ceiling until unchanged-model timings exist.
 ASR_PYTHON = "/opt/lyrics-reference/bin/python"
 STRUCTURE_PYTHON = "/opt/lyrics-structure/bin/python"
+PITCH_PYTHON = "/opt/muscriptor/bin/python"
 _manifest_path = Path(
     os.environ.get(
         "PRODUCER_MANIFEST",
@@ -146,6 +153,7 @@ def _verify_producer(operation: str, model: str | None) -> None:
         model,
         asr_python=ASR_PYTHON,
         structure_python=STRUCTURE_PYTHON,
+        pitch_python=PITCH_PYTHON,
     )
 
 
@@ -161,8 +169,10 @@ def _run_model(request: InferenceRequest, source: Path, temporary: Path) -> Path
     python = (
         ASR_PYTHON
         if request.operation in {"recognition", "alignment"}
+        else PITCH_PYTHON
+        if request.operation == "pitch"
         else STRUCTURE_PYTHON
-        if request.operation in {"pitch", "structure"}
+        if request.operation == "structure"
         else sys.executable
     )
     model_cache = Path(MODEL_CACHE)

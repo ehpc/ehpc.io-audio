@@ -1,6 +1,5 @@
 import asyncio
 import json
-import math
 import shutil
 import zipfile
 from pathlib import Path
@@ -14,15 +13,16 @@ from backend import config, db, inference, modal_client, queue
 from backend.routes import results as results_route
 from separator import stems
 from separator.artifact_cache import digest
+from separator.detect_pitch import _source_notes
 from separator.lyrics import TranscriptWord
 from separator.options import MixSpec, SeparationOptions
 from separator.pitch import (
     PitchAnalysis,
     PitchNote,
     PitchTrack,
+    assemble_pitch_prediction,
     pitch_from_json,
     pitch_to_json,
-    segment_frames,
     transform_analysis,
 )
 from separator.processing import ProcessingContext, ProcessingResult, asdict_output
@@ -32,96 +32,70 @@ _NATIVE_TRANSFORM = all(
 )
 
 
-def test_voicing_gates_rests_and_octave_glitches_do_not_invent_notes() -> None:
-    # The 30 ms octave glitch and vibrato are not new notes; a sustained real
-    # octave change is. Even a confident CREPE output on silence must disappear.
-    frequencies = [440 * 2 ** (0.3 * math.sin(i) / 12) for i in range(60)]
-    frequencies[20:23] = [880] * 3
-    frequencies += [440] * 20 + [880] * 40 + [660] * 20 + [440] * 20
-    confidence = [0.9] * len(frequencies)
-    confidence[120:140] = [0.20] * 20
-    levels = [0.1] * len(frequencies)
-    levels[60:80] = [0.0009] * 20
-    notes = segment_frames(frequencies, confidence, levels, 1.6)
-    assert [note.note for note in notes] == ["A4", "A5", "A4"]
-    assert notes[0].end_s == pytest.approx(0.595)
-    assert notes[1].start_s == pytest.approx(0.795)
-    assert notes[1].end_s == pytest.approx(1.195)
-    assert notes[2].start_s == pytest.approx(1.395)
-    assert all(note.confidence == 0.9 for note in notes)
-
-
-def test_short_regions_are_omitted_but_repeated_notes_across_rests_stay_distinct() -> (
-    None
-):
-    notes = segment_frames(
-        [440] * 20 + [0] * 10 + [440] * 20 + [660] * 4,
-        [0.9] * 54,
-        [0.1] * 54,
-        0.54,
+def test_polyphonic_events_keep_nested_octaves_and_source_clock():
+    payload = json.dumps(
+        {
+            "duration_s": 12,
+            "notes": [
+                {"start_s": 4.9, "end_s": 7.5, "midi": 60},
+                {"start_s": 5.1, "end_s": 5.5, "midi": 72},
+                {"start_s": 5.1, "end_s": 6.2, "midi": 67},
+            ],
+        }
+    ).encode()
+    source = assemble_pitch_prediction(payload, "lead")
+    assert source.version == 2
+    result = transform_analysis(source, 1.25, 125, [TranscriptWord(5, 6, "sing")])
+    notes = result.tracks[0].notes
+    assert result.tracks[0].label == "lead"
+    assert [(n.note, n.start_s, n.end_s) for n in notes] == [
+        ("C#4", pytest.approx(3.92), 6.0),
+        ("C#5", pytest.approx(4.08), 4.4),
+        ("G#4", pytest.approx(4.08), pytest.approx(4.96)),
+    ]
+    assert all(
+        n.word_indices == [0] and n.confidence is None and n.cents is None
+        for n in notes
     )
-    assert [note.note for note in notes] == ["A4", "A4"]
-    assert notes[0].end_s < notes[1].start_s
-    assert segment_frames([440] * 20, [1] * 20, [0] * 20, 0.2) == []
-    assert segment_frames([440] * 20, [0.209] * 20, [1] * 20, 0.2) == []
+    assert notes[0].frequency_hz == pytest.approx(440 * 2 ** ((61.25 - 69) / 12))
+    assert result.version == 2
+    assert pitch_from_json(pitch_to_json(result)) == result
 
 
-def test_median_cannot_promote_underlength_raw_pitch_into_a_note() -> None:
-    # The smoother can turn a brief transition plus six high frames into an
-    # apparent eight-frame region, despite insufficient underlying support.
-    frequencies = [0.0] * 20 + [815.0] + [932.0] * 6 + [467.0] * 4 + [0.0] * 20
-    notes = segment_frames(
-        frequencies, [0.8] * len(frequencies), [0.2] * len(frequencies), 0.51
+def test_historical_version_one_pitch_round_trips_without_reinterpretation():
+    legacy = PitchAnalysis(
+        4,
+        4,
+        [PitchTrack("vocals", [PitchNote(1, 2, 69.2, 445.1, 0.8)])],
+        model="historical/model",
+        version=1,
     )
-    assert notes == []
+    loaded = pitch_from_json(pitch_to_json(legacy))
+    assert loaded.version == 1 and loaded.model == "historical/model"
+    assert loaded.tracks[0].notes[0].cents == 20
+    assert transform_analysis(loaded, 0, 100).version == 1
 
 
-def test_support_is_checked_against_emitted_note_not_hysteresis_state() -> None:
-    # Median crosses the note boundary while the smoothed hysteresis stays A4.
-    midi = [69.55, 68.8, 70.2, 69.55, 69.2, 69.4, 70.2, 69.55, 69.0, 69.55]
-    frequencies = [440 * 2 ** ((value - 69) / 12) for value in midi]
-    notes = segment_frames(frequencies, [0.9] * 10, [0.2] * 10, 0.1)
-    assert notes == []
-
-
-@pytest.mark.parametrize("high_frames", [8, 12])
-def test_supported_brief_upper_notes_and_octave_leaps_survive(
-    high_frames: int,
-) -> None:
-    frequencies = (
-        [440.0] * 20
-        + [932.0] * high_frames
-        + [440.0] * 20
-        + [0.0] * 10
-        + [932.0] * high_frames
+def test_completed_voice_events_preserve_cross_chunk_overlap_and_audio_end():
+    events = [
+        (5.0, 5.4, 72, "voice"),
+        (4.8, 7.2, 60, "voice"),
+        (5.0, 6.4, 67, "voice"),
+        (9.8, 10.3, 69, "voice"),
+        (10.1, 10.2, 65, "voice"),
+    ]
+    notes = _source_notes(events, 10)
+    source = assemble_pitch_prediction(
+        json.dumps({"duration_s": 10, "notes": notes}).encode()
     )
-    notes = segment_frames(
-        frequencies,
-        [0.9] * len(frequencies),
-        [0.2] * len(frequencies),
-        len(frequencies) * 0.01,
-    )
-    assert [note.note for note in notes] == ["A4", "A#5", "A4", "A#5"]
-    assert notes[1].start_s == pytest.approx(0.195)
-    assert notes[1].end_s == pytest.approx((20 + high_frames) * 0.01 - 0.005)
-    assert notes[2].end_s < notes[3].start_s
-
-
-def test_supported_vibrato_and_voiced_gaps_preserve_note_boundaries() -> None:
-    frequencies = (
-        [440 * 2 ** (0.55 * math.sin(i * 0.8) / 12) for i in range(24)]
-        + [0] * 8
-        + [440] * 12
-    )
-    notes = segment_frames(
-        frequencies,
-        [0.9] * len(frequencies),
-        [0.2] * len(frequencies),
-        len(frequencies) * 0.01,
-    )
-    assert [note.note for note in notes] == ["A4", "A4"]
-    assert notes[0].end_s == pytest.approx(0.235)
-    assert notes[1].start_s == pytest.approx(0.315)
+    assert [(n.note, n.start_s, n.end_s) for n in source.tracks[0].notes] == [
+        ("C4", 4.8, 7.2),
+        ("C5", 5.0, 5.4),
+        ("G4", 5.0, 6.4),
+        ("A4", 9.8, 10),
+    ]
+    with pytest.raises(ValueError, match="non-voice"):
+        _source_notes([(1, 2, 60, "piano")], 10)
 
 
 def test_fractional_transposition_tempo_and_melisma_preserve_measured_information() -> (

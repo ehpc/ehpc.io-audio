@@ -29,7 +29,7 @@ if (youtube) arguments_.unshift('--config=playwright.youtube.config.ts');
 const app = cpuOnly ? 'audio-separator-key-analysis-no-gpu' : process.env.E2E_MODAL_APP_NAME;
 // Production namespaces stay off-limits, including those retained during cutover.
 // Only authorized deployments may drive them, never ad-hoc browser tests.
-if (!app || app === 'audio-separator' || app === 'audio-separator-v2' || app === 'audio-inference-v3') {
+if (!app || app === 'audio-separator' || app === 'audio-separator-v2' || app === 'audio-inference-v3' || app === 'audio-inference-v4') {
   throw new Error('Set E2E_MODAL_APP_NAME to an explicitly isolated Modal test deployment, not a production app.');
 }
 console.log(youtube ? 'YouTube verification: real external download + full-song native key analysis, no GPU jobs' : visual ? 'Visual verification: real native key analysis, deterministic local audio, no GPU jobs' : cpu ? 'CPU verification: real native processing and key analysis, deterministic local audio, no GPU jobs' : `Real full-stack verification: Modal app=${app}; no mocked boundaries`);

@@ -779,7 +779,7 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
     setSelectedWord(null);
     seek(note.start_s);
   };
-  const noteDescription = (note: PitchNoteDTO) => `${note.note}, ${note.cents >= 0 ? "+" : ""}${note.cents} cents; ${timeLabel(note.start_s)}–${timeLabel(note.end_s)}; confidence ${Math.round(note.confidence * 100)}%`;
+  const noteDescription = (note: PitchNoteDTO) => `${note.note}${note.cents === null ? "" : `, ${note.cents >= 0 ? "+" : ""}${note.cents} cents`}; ${timeLabel(note.start_s)}–${timeLabel(note.end_s)}${note.confidence === null ? "" : `; confidence ${Math.round(note.confidence * 100)}%`}`;
   const changeZoom = (next: number) => {
     const old = zoom();
     const center = viewport ? (viewport.scrollLeft + viewport.clientWidth / 2 - AXIS_WIDTH) / old : 0;
@@ -1067,7 +1067,7 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
       </Portal>}</Show>
       <div class="pitch-selection" aria-live="polite">
         <Show when={selectedNote()} fallback={<Show when={selectedWord() === null}><span>Select a note or word for details.</span></Show>}>{note => <>
-          <strong>{note().note}</strong> · {note().cents >= 0 ? "+" : ""}{note().cents} cents · {note().frequency_hz.toFixed(1)} Hz · {timeLabel(note().start_s)}–{timeLabel(note().end_s)} · confidence {Math.round(note().confidence * 100)}%
+          <strong>{note().note}</strong> · <Show when={note().cents !== null}>{note().cents! >= 0 ? "+" : ""}{note().cents} cents · </Show>{note().frequency_hz.toFixed(1)} Hz{note().confidence === null ? " nominal" : ""} · {timeLabel(note().start_s)}–{timeLabel(note().end_s)}<Show when={note().confidence !== null}> · confidence {Math.round(note().confidence! * 100)}%</Show>
           <Show when={note().word_indices.length > 0}><span> · Approximate words: {note().word_indices.map(index => analysis().words[index].text).join(" ")}</span></Show>
         </>}</Show>
         <Show when={selectedWord() !== null}><span>“{analysis().words[selectedWord()!].text}” · approximate full-vocal word alignment.</span></Show>

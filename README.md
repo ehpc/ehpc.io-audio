@@ -23,14 +23,14 @@ Browser → FastAPI / SQLite / single audio worker on the VPS
              ├─ downloads, key preview, source-clock DAG and cache lookup
              ├─ reference HTTP, transcript/section/note assembly, mixes and exports
              ├─ independent local song-discovery worker → OpenRouter / YouTube Music
-             └─ only a missing model stage → audio-inference-v3 / infer
+             └─ only a missing model stage → audio-inference-v4 / infer
                                               one bounded GPU pool
 ```
 
 - **`separator/`** contains the source-clock pipeline and CPU domain logic.
   `modal_app.py` exposes one private `infer` RPC in the `ehpc-audio` environment.
   Its five operations are one separator pass, Qwen recognition, MMS acoustic
-  alignment, CREPE frame prediction and full-context SongFormer prediction.
+  alignment, MuScriptor voice-note prediction and full-context SongFormer prediction.
   Native decoding, model-specific preprocessing and codecs stay with a model
   when needed to preserve its exact producer context; standalone planning,
   reference lookups and final assembly do not occupy the GPU.
@@ -87,7 +87,7 @@ weight receipts are separate from private computed-output namespaces: a cold
 quality test does not redownload or rehash gigabytes for each case. Preparation
 runs on CPU before dispatch; GPU stages have outbound networking disabled.
 Canonical in-root Hugging Face links bind the resolved weight bytes, not the
-symlink text. Image-bundled CREPE weights have their own actual captured digest.
+symlink text. MuScriptor weights and config have independently captured digests.
 
 Validated results publish atomically under local per-key filesystem locks.
 There is no distributed FUSE-lock assumption. SQLite globally claims a semantic
@@ -669,7 +669,7 @@ form retention across completed repeat submissions.
 Choose **Lyrics with pitches** to show detected notes above intact lyric words
 and download the same layout as UTF-8 TXT or formatted OpenDocument (`.odt`).
 The ODT can be uploaded/opened in Google Docs. This is a separate opt-in output: it reuses the
-existing Qwen/MMS lyric alignment and CREPE notes, without selecting the plain
+existing Qwen/MMS lyric alignment and MuScriptor notes, without selecting the plain
 lyrics or pitch-timeline checkboxes, introducing another model, or adding audio exports.
 The no-options download-only/no-GPU default is unchanged.
 
@@ -724,8 +724,9 @@ lyric/section onsets by `1.25`. Notes use the output pitch projection, not the s
 key or a fresh measurement of transformed audio. Labels are compact `C#4`, etc.,
 rounded to the nearest semitone for all shifts, like pitch-timeline rectangles.
 Exact requested fractional shifts remain in the download filename; pitch JSON
-retains fractional MIDI/frequency/cents. Ordinary lyric TXT/JSON stay on the
-original clock. Automatic lyric alignment and monophonic note estimates can be wrong.
+retains projected fractional MIDI and nominal frequency, not measured cents.
+Ordinary lyric TXT/JSON stay on the original clock. Automatic lyric alignment and
+voice-note estimates can be wrong.
 Each pitched export starts with the same `Artist — Track` identity line, followed by
 `Tonality: <key>` — the detected source key transposed by the requested shift
 (fractional shifts append residual cents), omitted when the source key is unknown.
@@ -791,24 +792,21 @@ includes vocals, lyrics, instruments, and drum/bass/other separation; API client
 and older saved jobs can still contain pitch-only analysis. It analyzes every selected vocal-only
 stem: full/decrowded vocals, male/female, lead/backing, and selected dry versions.
 Instrument stems and vocal-plus-instrument mixes are never passed to the
-monophonic estimator. When an API request selects no vocal output, full vocals
+voice-note estimator. When an API request selects no vocal output, full vocals
 are extracted internally for analysis without adding a vocal download.
 
-The estimator is [torchcrepe 0.0.24](https://github.com/maxrmorrison/torchcrepe),
-using the **full CREPE neural model**, its official **weighted-argmax decoder**,
-16 kHz mono audio, 10 ms frames, and a 50–2006 Hz source-frequency range.
-The upstream default Viterbi decoder locked to the upper range edge on a
-calibrated C4/A4-plus-silence test; the official local decoder passed that same
-known-frequency boundary. Frames below 0.21 model periodicity or −60 dBFS RMS
-are omitted. Median smoothing and semitone transition hysteresis produce note
-candidates; note regions require an 80 ms minimum and at least 80 ms of original
-voiced frames within ±65 cents of the smoothed semitone. Unsupported short notes
-are omitted, not reassigned to an invented pitch. These are automatic
-monophonic melody estimates, **not an engraved score or polyphonic transcription**.
-Bleed, harmonies, noisy recordings, vibrato and octave errors can still produce
-incorrect or fragmented notes. Confidence is model periodicity, not a guarantee
-of musical accuracy. Existing saved results remain snapshots; new or reprocessed
-jobs apply this rule using cached raw CREPE frames.
+The estimator is [MuScriptor Large](https://github.com/muscriptor/muscriptor),
+conditioned on voice and applied to the full original stem. Its note events retain
+their source timing and overlapping pitches; no beat-grid quantization or external
+clip segmentation is applied. Notes are discrete MIDI pitches, not measured
+glissandi or cents. Displayed frequencies are nominal equal-tempered values;
+confidence and detuning are unavailable. New pitch JSON uses schema version 2;
+existing version 1 results remain readable snapshots. Bleed, harmonies, noisy
+recordings and octave errors can still produce incorrect or fragmented notes.
+
+An isolated A10 proof transcribed a 301.92-second vocal stem end to end in
+43.7 seconds, emitting 402 notes with about 11.1 GB peak reserved GPU memory.
+This is one runtime observation, not a quality benchmark or an L4 guarantee.
 
 A separate, default-off microphone tuner uses local browser Web Audio and
 Pitchy 4.1.0 to show the nearest equal-tempered note from A440 and signed cents.
@@ -828,15 +826,11 @@ intact. Opening a different song or result, changing the result revision or relo
 in-memory trace. Capture and rendering have approximate latency; this is not a
 score.
 
-Both the [torchcrepe implementation/license](https://github.com/maxrmorrison/torchcrepe/blob/master/LICENSE)
-and the original [CREPE model repository/license](https://github.com/marl/crepe/blob/master/LICENSE)
-are MIT-licensed. torchcrepe's
-[weight provenance](https://github.com/maxrmorrison/torchcrepe#readme) explicitly
-identifies its bundled full/tiny weights as conversions of those original CREPE
-models. No additional pitch-model license restriction was found in those
-upstream sources. Pitch inference runs in a subprocess in the isolated
-Python 3.12/Torch environment; it does not replace the separator's global ONNX
-runtime, load Qwen/SongFormer for pitch-only jobs, or change the no-GPU default.
+MuScriptor code is MIT licensed; its gated Large weights are
+[CC-BY-NC-4.0](https://huggingface.co/MuScriptor/muscriptor-large), for
+noncommercial use only. Pitch inference runs in its own isolated Python/Torch
+environment and does not replace the separator's ONNX runtime, load
+Qwen/SongFormer for pitch-only jobs, or change the no-GPU default.
 SongFormer/MuQ and MMS alignment have separate noncommercial restrictions when
 lyrics are selected.
 
@@ -1151,9 +1145,8 @@ a proprietary application containing them.
   `make init`), not a global command, so it's always invoked through `uv run`.
 
 `uv sync --frozen` includes the development tools pytest, Ruff and ty. NumPy is
-also used by independent numerical-oracle tests of the moved pitch
-postprocessing. Production CPU audio decoding and assembly use NumPy, SoundFile
-and soxr; they do not install Torch, Qwen, MMS, CREPE or SongFormer on the VPS.
+also used by numerical-oracle tests. Production CPU audio decoding and assembly use NumPy, SoundFile
+and soxr; they do not install Torch, Qwen, MMS, MuScriptor or SongFormer on the VPS.
 Production installs continue to exclude the development group.
 
 ### Using Nix
@@ -1292,7 +1285,7 @@ inference and real browser downloads.
 ### Isolated GPU tests
 
 CI uses two explicit isolated, **L40S-preferred production-sized** test apps:
-the primary runs the eleven shorter GPU smokes, then the second runs the
+the primary runs the shorter GPU smokes, then the second runs the
 full-song/short-tail structure smoke and all 68 live browser cases. Both request
 the ordered pool `L40S,A100-80GB`; Modal may place a container on A100-80GB when
 L40S is unavailable. This is a placement choice, not a retry after a failed
@@ -1300,14 +1293,14 @@ inference. Each app is stopped after its phase. Production keeps **L40S**
 when `MODAL_TEST_GPU` is absent; production promotion requires it to be unset.
 Each app uses one `infer`
 pool for five finite operations:
-a separator pass, raw Qwen recognition, MMS alignment, CREPE frame prediction,
+a separator pass, raw Qwen recognition, MMS alignment, MuScriptor voice notes,
 and full-context SongFormer prediction. Cache lookup, reference HTTP, final
 transcript/section/note assembly, mixes, exports, song discovery and recovery
 run on the VPS, without acquiring a GPU.
 
 The override accepts `L4`, `L40S`, or the exact CI pool `L40S,A100-80GB` and
 requires an explicit, nonblank `MODAL_APP_NAME` other than `audio-separator`,
-`audio-separator-v2` or `audio-inference-v3`, without surrounding whitespace.
+`audio-separator-v2`, `audio-inference-v3` or `audio-inference-v4`, without surrounding whitespace.
 The pool is restricted to the run-specific CI app names
 `audio-separator-ci-<run>-<attempt>-smoke` and `...-l40s`.
 If `E2E_MODAL_APP_NAME` is set, it must match.
@@ -1375,7 +1368,7 @@ preparation and required neural postprocessing remain intact.
 production frontend, serves it from a real uvicorn backend, and drives Chromium
 through the UI. It requires Modal credentials and an **explicit isolated**
 `E2E_MODAL_APP_NAME`; the harness rejects all protected production names:
-`audio-separator`, `audio-separator-v2` and `audio-inference-v3`.
+`audio-separator`, `audio-separator-v2`, `audio-inference-v3` and `audio-inference-v4`.
 It allocates loopback backend/source-server ports and a temporary `DATA_DIR`,
 serializes GPU jobs, and removes its servers and temporary state afterward.
 It never uses `dev-data/`. Existing processing/audio cases use real native and
@@ -1510,7 +1503,7 @@ and mobile readability. It attaches actual desktop/mobile transcript screenshots
 as test artifacts, not nondeterministic live-ASR screenshot baselines.
 
 The pitch cases process the uncut, checksum-verified 141.5-second public-domain
-*Auld Lang Syne* fixture through actual separation, CREPE, Qwen/MMS and native
+*Auld Lang Syne* fixture through actual separation, MuScriptor, Qwen/MMS and native
 audio rendering, plus a pitch-only sung excerpt with a hidden vocal prerequisite.
 They verify selected per-stem note/word consumers, known sung phrases, real
 word-to-many-note links, fractional pitch/tempo clocks, native seek/playhead and
@@ -1709,13 +1702,14 @@ published rates; CPU and memory are additional. This is not a whole-run cap or a
 guarantee of capacity. Primary smoke and production idle settings are unchanged.
 Three recent successful full GPU jobs took approximately 54–56 minutes; the
 short first-result budget does not make a successful full run a five-minute job.
-Only a passing main run promotes **`audio-inference-v3`** and publishes the
+Only a passing main run promotes **`audio-inference-v4`** and publishes the
 matching web image. Main is already a release branch: batching changes before a
 main push, rather than merely renaming a run “release,” avoids duplicate paid
-gates. Old `audio-separator-v2` remains operational until the matching web
-cutover and drain; unrelated legacy deployments and all model volumes remain
-untouched. Promotion requires the complete native, listening, seeded,
-full-stack, GPU and visual gates.
+gates. Keep `audio-inference-v3` running while old web instances drain; only stop
+it after the matching v4 web release is live and no v3 calls remain. Protected
+GitOps release paths require the authorized publisher/manual release process.
+Unrelated legacy deployments and all model volumes remain untouched. Promotion
+requires the complete native, listening, seeded, full-stack, GPU and visual gates.
 The separate manual YouTube workflow is not a release dependency.
 
 The shared CI native-tool installer replaces only inherited Azure Ubuntu archive
@@ -1879,7 +1873,7 @@ recordings are included or fetched.
 | `DATA_DIR` | `/data` | Persistent SQLite, uploads, results and reusable source-clock artifacts |
 | `QUEUE_CONCURRENCY` | `1` | VPS audio DAG workers; `0` disables their admission during operator reconciliation |
 | `MODAL_ENVIRONMENT` | `ehpc-audio` | Explicit environment for every backend RPC lookup; a nonblank value overrides the default, while missing/blank/whitespace values use the default, never an ambient profile's `main` |
-| `MODAL_APP_NAME` | `audio-inference-v3` | Finite GPU pool exposing only `infer` |
+| `MODAL_APP_NAME` | `audio-inference-v4` | Finite GPU pool exposing only `infer` |
 | `MODEL_VOLUME_NAME` | `audio-separator-models` | Existing verified model volume; mounted read-only in the GPU pool |
 | `PRODUCER_MANIFEST` | `separator/model_manifest.json` | Exact captured image, native producer identities and consumed model assets |
 | `PREPARED_MODELS_ROOT` | `$DATA_DIR/artifacts` | Private shared weight-verification receipts; independent of computed-output namespaces |
@@ -1925,10 +1919,10 @@ recordings are included or fetched.
    model weights. Credentials and the selected environment must resolve the
    captured volume; there is no fallback to another environment.
 
-   CI and `make deploy-modal` target **`audio-inference-v3`** in **`ehpc-audio`**.
-   This is a breaking internal RPC cutover, not a compatibility alias: never
-   replace `audio-separator-v2` while old web instances still call its whole-job
-   functions. New web instances call only `infer`.
+   CI and `make deploy-modal` target **`audio-inference-v4`** in **`ehpc-audio`**.
+   This is a breaking producer cutover: deploy v4 first, then update the web
+   release after reviewing and draining old work. Keep v3 available until old
+   callers have drained; do not replace its producer in place.
 
    The manifest selects the retained immutable producer image plus new local
    source mounts. Ordinary deployment does not re-resolve floating pip/apt
@@ -1936,7 +1930,7 @@ recordings are included or fetched.
    producer-update path; a new image requires fresh captured provenance.
    The GPU pool has no provider secret or workload network access. Model weights
    remain on the existing read-only Modal volume, including verified in-root HF
-   symlinks; the bundled CREPE weights retain their image provenance.
+   symlinks and the pinned MuScriptor Large assets.
    A separate private read/write Volume carries staged requests and completed
    results. Its name is derived by
    `separator.inference_transport.transport_volume_name(app, environment)`:

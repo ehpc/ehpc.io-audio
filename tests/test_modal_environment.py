@@ -67,6 +67,7 @@ def assert_deployment_rejected(
                 "audio-separator",
                 "audio-separator-v2",
                 "audio-inference-v3",
+                "audio-inference-v4",
                 " audio-inference-v3 ",
                 " audio-separator-v2 ",
                 " audio-separator-dev-owned ",
@@ -82,6 +83,7 @@ def assert_deployment_rejected(
             for browser_target in (
                 "audio-separator-v2",
                 "audio-inference-v3",
+                "audio-inference-v4",
                 "audio-separator-ci-other",
                 "",
             )

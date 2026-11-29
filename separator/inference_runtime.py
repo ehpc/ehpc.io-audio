@@ -233,7 +233,7 @@ def run_inference(request: InferenceRequest, tmp: Path, model_cache: Path) -> by
     if request.operation == "pitch":
         from separator.detect_pitch import predict_pitch
 
-        return predict_pitch(source)
+        return predict_pitch(source, model_cache)
     if request.operation == "structure":
         from separator.structure import analyze_structure_raw
 

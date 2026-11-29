@@ -39,12 +39,12 @@ def prepared(tmp_path, monkeypatch):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
         assets.append(Asset(name, sha(data), len(data)))
-    image_path = tmp_path / "immutable-image/lib/torchcrepe/assets/full.pth"
+    image_path = tmp_path / "immutable-image/lib/fixture/weights.bin"
     image_path.parent.mkdir(parents=True)
     image_path.write_bytes(b"actual local bundled pitch fixture")
     assets.append(
         Asset(
-            "lib/torchcrepe/assets/full.pth",
+            "lib/fixture/weights.bin",
             sha(image_path.read_bytes()),
             image_path.stat().st_size,
             "image",
@@ -71,7 +71,7 @@ def prepared(tmp_path, monkeypatch):
         assets=tuple(assets),
         operation_assets={
             "separation": ("common/config.json",),
-            "pitch": ("lib/torchcrepe/assets/full.pth",),
+            "pitch": ("lib/fixture/weights.bin",),
         },
         model_assets={"voice.ckpt": ("voice.ckpt",), "drums.ckpt": ("drums.ckpt",)},
     )
@@ -204,7 +204,7 @@ def test_selected_model_common_assets_and_offline_registry_only(prepared):
     assert volume.reads.count("common/config.json") == 1
     assert volume.reads.count("download_checks.json") == 1
     assert volume.reads.count("drums.ckpt") == 1
-    assert "lib/torchcrepe/assets/full.pth" not in volume.reads
+    assert "lib/fixture/weights.bin" not in volume.reads
 
 
 def test_catalog_update_requires_new_receipt_without_model_identity_churn(prepared):

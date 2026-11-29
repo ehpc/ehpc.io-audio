@@ -1,26 +1,54 @@
-"""Opt-in CREPE inference subprocess in the isolated Torch environment."""
+"""MuScriptor Large voice events on the complete original stem."""
 
 # Neural imports remain local to the actual producer.
 # ruff: noqa: PLC0415
-import io
 import json
+import math
 import subprocess
-import zipfile
+from collections.abc import Iterable
 from pathlib import Path
 
-from separator.pitch import (
-    FRAME_SECONDS,
-)
+from separator.cache_versions import PITCH_MODEL_REVISION
 
 SAMPLE_RATE = 16000
-HOP_LENGTH = int(SAMPLE_RATE * FRAME_SECONDS)
+
+# Original-clock start, end, MIDI pitch and upstream instrument group.
+type CompletedVoiceEvent = tuple[float, float, int, str]
 
 
-def predict_pitch(source: Path, *, device: str = "cuda") -> bytes:
-    """Return canonical PCM and real CREPE frames, without RMS or note assembly."""
+def _source_notes(events: Iterable[CompletedVoiceEvent], duration: float) -> list[dict]:
+    """Keep actual completed voice events within the unpadded source duration."""
+    notes = []
+    for start, end, midi, instrument in events:
+        if (
+            not math.isfinite(start)
+            or not math.isfinite(end)
+            or start < 0
+            or type(midi) is not int
+            or not 0 <= midi <= 127
+        ):
+            raise ValueError("Invalid MuScriptor voice note")
+        if instrument != "voice":
+            raise ValueError("MuScriptor returned a non-voice note")
+        end = min(end, duration)
+        if start < duration and end > start:
+            notes.append({"start_s": start, "end_s": end, "midi": midi})
+    return notes
+
+
+def predict_pitch(source: Path, model_cache: Path, *, device: str = "cuda") -> bytes:
+    """Transcribe one uncut source, retaining all overlapping voice notes."""
     import numpy as np
     import torch  # ty: ignore[unresolved-import]
-    import torchcrepe  # ty: ignore[unresolved-import]
+    from muscriptor.events import NoteEndEvent  # ty: ignore[unresolved-import]
+    from muscriptor.transcription_model import (  # ty: ignore[unresolved-import]
+        TranscriptionModel,
+    )
+
+    weights = model_cache / "muscriptor" / PITCH_MODEL_REVISION / "model.safetensors"
+    for path in (weights, weights.with_name("config.json")):
+        if not path.is_file():
+            raise FileNotFoundError(f"Prepared MuScriptor asset missing: {path}")
 
     decoded = subprocess.run(
         [
@@ -46,35 +74,25 @@ def predict_pitch(source: Path, *, device: str = "cuda") -> bytes:
     audio = np.frombuffer(decoded, dtype="<f4").copy()
     if not audio.size or not np.isfinite(audio).all():
         raise ValueError("Pitch detection requires finite, nonempty audio")
-    pitch, periodicity = torchcrepe.predict(
-        torch.from_numpy(audio).unsqueeze(0),
-        SAMPLE_RATE,
-        hop_length=HOP_LENGTH,
-        fmin=50,
-        fmax=2006,
-        model="full",
-        # Keep CREPE's official local decoder, including the original precision.
-        decoder=torchcrepe.decode.weighted_argmax,
-        return_periodicity=True,
-        batch_size=1024,
-        device=device,
-    )
-    frames = {
-        "pitch.f32": pitch.squeeze(0).cpu().numpy(),
-        "periodicity.f32": periodicity.squeeze(0).cpu().numpy(),
-    }
-    if any(not np.isfinite(values).all() for values in frames.values()):
-        raise ValueError("Pitch prediction requires finite frames")
-    stream = io.BytesIO()
-    with zipfile.ZipFile(stream, "w") as archive:
-        archive.writestr("audio.f32", decoded)
-        for name, values in frames.items():
-            archive.writestr(name, values.astype("<f4", copy=False).tobytes())
-        archive.writestr(
-            "metadata.json",
-            json.dumps(
-                {"sample_rate": SAMPLE_RATE, "duration_s": audio.size / SAMPLE_RATE},
-                allow_nan=False,
-            ),
+    duration = audio.size / SAMPLE_RATE
+    model = TranscriptionModel.load_model(weights, device=device)
+    events = (
+        (
+            event.start_event.start_time,
+            event.end_time,
+            event.start_event.pitch,
+            event.start_event.instrument,
         )
-    return stream.getvalue()
+        for event in model.transcribe(
+            (torch.from_numpy(audio).unsqueeze(0), SAMPLE_RATE),
+            instruments=["voice"],
+            batch_size=1,
+            prelude_forcing=True,
+        )
+        if isinstance(event, NoteEndEvent)
+    )
+    with torch.inference_mode():
+        notes = _source_notes(events, duration)
+    return json.dumps(
+        {"duration_s": duration, "notes": notes}, allow_nan=False
+    ).encode()

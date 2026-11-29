@@ -32,28 +32,24 @@ const PianoKeyboard: Component<PianoKeyboardProps> = (props) => {
     if (!viewport || tokens.size || (previous && width === previous[1] && current.left === previous[0].left && current.width === previous[0].width && current.center === previous[0].center)) return;
     viewport.scrollLeft = Math.max(0, current.center - viewport.clientWidth / 2);
   }));
-  const active = createMemo(() => {
-    if (!props.playing) return null;
-    const notes = props.notes;
-    let low = 0;
-    let high = notes.length;
-    while (low < high) {
-      const middle = (low + high) >>> 1;
-      if (notes[middle].start_s <= props.position) low = middle + 1;
-      else high = middle;
-    }
-    const note = notes[low - 1];
-    return note && props.position < note.end_s ? Math.round(note.midi) : null;
-  });
+  const active = createMemo(() => new Set(
+    props.playing
+      ? props.notes.filter(note => note.start_s <= props.position && props.position < note.end_s)
+        .map(note => Math.round(note.midi))
+      : [],
+  ));
   createEffect(() => {
-    const midi = active();
-    if (midi === null || held().size || !viewport) return;
+    const midis = active();
+    if (!midis.size || held().size || !viewport) return;
     const current = layout();
-    const key = current.keys.find(item => item.midi === midi);
-    if (!key) return;
-    const left = key.left - current.left;
-    const right = left + (key.black ? PIANO_BLACK_WIDTH : PIANO_WHITE_WIDTH);
-    if (left < viewport.scrollLeft) viewport.scrollLeft = left;
+    const keys = current.keys.filter(key => midis.has(key.midi));
+    if (!keys.length) return;
+    const left = Math.min(...keys.map(key => key.left - current.left));
+    const right = Math.max(...keys.map(key =>
+      key.left - current.left + (key.black ? PIANO_BLACK_WIDTH : PIANO_WHITE_WIDTH)));
+    if (right - left > viewport.clientWidth) {
+      viewport.scrollLeft = Math.max(0, (left + right - viewport.clientWidth) / 2);
+    } else if (left < viewport.scrollLeft) viewport.scrollLeft = left;
     else if (right > viewport.scrollLeft + viewport.clientWidth) viewport.scrollLeft = right - viewport.clientWidth;
   });
   const scheduleIdle = () => {
@@ -144,9 +140,9 @@ const PianoKeyboard: Component<PianoKeyboardProps> = (props) => {
     <div class="piano-scroll" ref={viewport}>
       <div class="piano-keys" style={{ width: `${layout().width}px`, "margin-inline": "auto", "--piano-white-width": `${PIANO_WHITE_WIDTH}px`, "--piano-black-width": `${PIANO_BLACK_WIDTH}px` }}>
         <For each={layout().keys}>{key => <button type="button"
-          classList={{ "piano-key": true, "piano-key-black": key.black, "piano-key-white": !key.black, "piano-key-active": held().has(key.midi) || active() === key.midi }}
+          classList={{ "piano-key": true, "piano-key-black": key.black, "piano-key-white": !key.black, "piano-key-active": held().has(key.midi) || active().has(key.midi) }}
           style={{ left: `${key.left - layout().left}px` }} aria-label={`Piano ${noteName(key.midi)}`}
-          aria-pressed={held().has(key.midi) || active() === key.midi}
+          aria-pressed={held().has(key.midi) || active().has(key.midi)}
           onPointerDown={event => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); press(`p${event.pointerId}`, key.midi); }}
           onPointerUp={event => release(`p${event.pointerId}`)}
           onPointerCancel={event => release(`p${event.pointerId}`)}

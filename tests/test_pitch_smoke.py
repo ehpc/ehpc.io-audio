@@ -1,4 +1,4 @@
-"""Opt-in real full-song vocals/words and calibrated neural F0 checks."""
+"""Opt-in real full-song vocal transcription and word-link checks."""
 
 import json
 import os
@@ -12,10 +12,9 @@ import pytest
 from gpu_smoke import gpu_context
 from lyrics_fixture import full_sung_song
 
-from separator.artifact_cache import digest
 from separator.modal_app import TIMEOUT
 from separator.options import SeparationOptions
-from separator.pitch import assemble_pitch_prediction, pitch_from_json
+from separator.pitch import pitch_from_json
 from separator.processing import run_processing
 
 pytestmark = [pytest.mark.smoke, pytest.mark.timeout(TIMEOUT + 600)]
@@ -78,7 +77,7 @@ def test_deployed_full_singing_per_stem_words_and_fractional_transform(
     assert analysis.timestamp_reference == analysis.pitch_reference == "output"
     assert analysis.word_alignment == "torchaudio/MMS_FA"
     assert all(
-        0.21 <= note.confidence <= 1
+        note.confidence is None and note.cents is None
         for track in analysis.tracks
         for note in track.notes
     )
@@ -144,57 +143,3 @@ def test_deployed_full_singing_per_stem_words_and_fractional_transform(
             }
         )
     )
-
-
-def test_real_estimator_known_pitches_and_silence_through_single_pool(
-    tmp_path: Path,
-) -> None:
-    context = gpu_context(tmp_path / "computed")
-    tracks = []
-    analyses = []
-    for label, frequency, start, end in (
-        ("lead", 261.625565, 0.6, 1.6),
-        ("backing", 440, 2, 3.2),
-    ):
-        expression = (
-            f"aevalsrc=if(between(t\\,{start}\\,{end})\\,"
-            f"0.2*sin(2*PI*{frequency}*t)+0.08*sin(4*PI*{frequency}*t)\\,0):s=16000:d=4"
-        )
-        source_path = tmp_path / f"{label}.wav"
-        subprocess.run(
-            [
-                "ffmpeg",
-                "-v",
-                "error",
-                "-y",
-                "-f",
-                "lavfi",
-                "-i",
-                expression,
-                str(source_path),
-            ],
-            check=True,
-            capture_output=True,
-        )
-        source = source_path.read_bytes()
-        analysis = context.stage(
-            "pitch",
-            source,
-            source_path.name,
-            {},
-            digest(source),
-            lambda payload, label=label: assemble_pitch_prediction(payload, label),
-        )
-        tracks.extend(analysis.tracks)
-        analyses.append(asdict(analysis))
-    assert [track.label for track in tracks] == ["lead", "backing"]
-    assert [note.note for note in tracks[0].notes] == ["C4"]
-    assert [note.note for note in tracks[1].notes] == ["A4"]
-    lead, backing = tracks[0].notes[0], tracks[1].notes[0]
-    assert lead.start_s == pytest.approx(0.6, abs=0.08)
-    assert lead.end_s == pytest.approx(1.6, abs=0.08)
-    assert backing.start_s == pytest.approx(2, abs=0.08)
-    assert backing.end_s == pytest.approx(3.2, abs=0.08)
-    assert abs(lead.midi - 60) < 0.35
-    assert abs(backing.midi - 69) < 0.35
-    print("SMOKE_PITCH_CALIBRATED " + json.dumps(analyses))

@@ -66,6 +66,22 @@ it("reloads same-job pitch media and downloads when regenerated output revision 
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
+it("shows nominal model notes without invented confidence or measured cents", async () => {
+  const source = job();
+  source.pitch = {
+    ...pitch, model: "MuScriptor/muscriptor-large",
+    tracks: [{ label: "vocals", notes: [
+      { ...pitch.tracks[0].notes[0], confidence: null, cents: null },
+    ] }],
+  };
+  render(() => <PitchView job={source} />);
+  const timeline = screen.getByRole("region", { name: "Scrollable vocal melody timeline" });
+  const modelNote = within(timeline).getByRole("button", { name: /^C#4;/ });
+  expect(modelNote.getAttribute("aria-label")).not.toMatch(/confidence|cents/);
+  await userEvent.click(modelNote);
+  expect(screen.getByText(/281\.1 Hz nominal/)).toBeInTheDocument();
+});
+
 it("transposes the displayed reference without changing its processed source or playback time", async () => {
   const source = job();
   const [currentJob, setCurrentJob] = createSignal(source);

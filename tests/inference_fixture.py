@@ -13,10 +13,8 @@ import io
 import json
 import math
 import subprocess
-import sys
 import tempfile
 import zipfile
-from array import array
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -25,7 +23,7 @@ from typing import Any, cast
 from separator import cache_versions
 from separator.inference import OPERATIONS, InferenceRequest
 from separator.lyrics import RecognitionChunk, Transcript, TranscriptWord
-from separator.pitch import FRAME_SECONDS, PitchAnalysis
+from separator.pitch import PitchAnalysis
 from separator.producer_manifest import (
     SEPARATOR_PACKAGES,
     Asset,
@@ -200,12 +198,6 @@ def _words(configuration: dict, duration: float) -> list[dict]:
     ]
 
 
-def _float_bytes(values: array) -> bytes:
-    if sys.byteorder != "little":
-        values.byteswap()
-    return values.tobytes()
-
-
 def cpu_inference(request: InferenceRequest, key: str, *, root: Path) -> bytes:
     """Serve one configured synthetic stage; no imports/calls to model runtimes."""
     manifest = load_manifest(root / "fixture-manifest.json")
@@ -311,26 +303,19 @@ def cpu_inference(request: InferenceRequest, key: str, *, root: Path) -> bytes:
             }
         )
     if request.operation == "pitch":
-        count = len(pcm) // 4 // 160 + 1
         captured = configuration["pitch"]
-        frequencies = array("f", [220.0 if captured is None else 0.0]) * count
-        periodicities = array("f", [0.99 if captured is None else 0.0]) * count
-        if captured is not None:
+        if captured is None:
+            notes = [{"start_s": 0.0, "end_s": duration, "midi": 57}]
+        else:
             tempo = captured["tempo_percent"] / 100
-            shift = 2 ** (captured["pitch_shift_semitones"] / 12)
-            for note in captured["tracks"][0]["notes"]:
-                start = max(0, math.ceil(note["start_s"] * tempo / FRAME_SECONDS))
-                end = min(count, math.ceil(note["end_s"] * tempo / FRAME_SECONDS))
-                for frame in range(start, end):
-                    frequencies[frame] = note["frequency_hz"] / shift
-                    periodicities[frame] = note["confidence"]
-        stream = io.BytesIO()
-        with zipfile.ZipFile(stream, "w") as archive:
-            archive.writestr("audio.f32", pcm)
-            archive.writestr("pitch.f32", _float_bytes(frequencies))
-            archive.writestr("periodicity.f32", _float_bytes(periodicities))
-            archive.writestr(
-                "metadata.json", _json({"sample_rate": 16000, "duration_s": duration})
-            )
-        return stream.getvalue()
+            shift = captured["pitch_shift_semitones"]
+            notes = [
+                {
+                    "start_s": note["start_s"] * tempo,
+                    "end_s": note["end_s"] * tempo,
+                    "midi": round(note["midi"] - shift),
+                }
+                for note in captured["tracks"][0]["notes"]
+            ]
+        return _json({"duration_s": duration, "notes": notes})
     raise ValueError(f"Unsupported fixture operation: {request.operation}")

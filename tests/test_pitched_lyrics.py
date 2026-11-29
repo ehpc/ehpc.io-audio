@@ -112,6 +112,35 @@ def test_pitch_name_runs_compress_per_word_and_match_txt_odt() -> None:
     assert pitch_to_json(analysis) == original_pitch
 
 
+def test_polyphonic_voice_notes_reach_lyric_associations_and_exports() -> None:
+    words = [TranscriptWord(4, 6, "sing")]
+    transcript = Transcript(segments=[TranscriptSegment(4, 6, "sing")], words=words)
+    notes = [
+        PitchNote(3.5, 6.5, 60, 261.625565, None),
+        PitchNote(4, 5, 72, 523.25113, None),
+        PitchNote(4, 5.5, 67, 391.9954, None),
+    ]
+    analysis = transform_analysis(
+        PitchAnalysis(8, 8, [PitchTrack("lead", notes)]), 0, 100, words
+    )
+    associations = lyric_pitch_lines(transcript, analysis)
+    assert associations[0].words[0].tracks[0].note_indices == [0, 1, 2]
+    text = pitched_lyrics_text(
+        transcript, analysis, analysis.tracks[0], associations=associations
+    )
+    assert re.findall(r"[A-G]#?[0-9]+", text) == ["C4", "C5", "G4"]
+    blocks = pitched_lyrics_document(
+        transcript, analysis, analysis.tracks[0], associations=associations
+    )
+    with zipfile.ZipFile(io.BytesIO(pitched_lyrics_odt(blocks))) as archive:
+        root = ElementTree.fromstring(archive.read("content.xml"))
+    visible = " ".join(
+        odf_text(p)
+        for p in root.findall(".//{urn:oasis:names:tc:opendocument:xmlns:text:1.0}p")
+    )
+    assert re.findall(r"[A-G]#?[0-9]+", visible) == ["C4", "C5", "G4"]
+
+
 def test_residual_line_pitch_sequence_collapses_only_consecutive_names() -> None:
     transcript = Transcript(segments=[TranscriptSegment(1, 5, "unanchored phrase")])
     semitones = [60, 60, 62, 62, 60, 72, 72]

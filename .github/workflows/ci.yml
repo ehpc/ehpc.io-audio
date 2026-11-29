@@ -412,7 +412,7 @@ jobs:
       MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
       MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
       MODAL_ENVIRONMENT: ehpc-audio
-      MODAL_APP_NAME: audio-inference-v3
+      MODAL_APP_NAME: audio-inference-v4
       MODAL_GPU_IDLE_SECONDS: ${{ vars.MODAL_GPU_IDLE_SECONDS || '60' }}
     steps:
       - uses: actions/checkout@v5

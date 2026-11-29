@@ -406,6 +406,7 @@ def test_capture_reads_explicit_environments_and_hashes_each_asset_once(
         model_assets=expected.model_assets,
         asr_python="/retained/asr/bin/python",
         structure_python="/retained/structure/bin/python",
+        pitch_python="/retained/pitch/bin/python",
     )
     assert set(hashes) == {asset.path for asset in expected.assets}
     assert len(hashes) == len(set(hashes))
@@ -414,7 +415,7 @@ def test_capture_reads_explicit_environments_and_hashes_each_asset_once(
         ("/retained/asr/bin/python", cache_versions.ASR_PACKAGES),
         ("/retained/asr/bin/python", cache_versions.ALIGNMENT_PACKAGES),
         ("/retained/structure/bin/python", cache_versions.STRUCTURE_PACKAGES),
-        ("/retained/structure/bin/python", cache_versions.PITCH_PACKAGES),
+        ("/retained/pitch/bin/python", cache_versions.PITCH_PACKAGES),
     ]
     assert captured.models == expected.models
     assert identities(captured) == identities(expected)
@@ -551,10 +552,13 @@ def local_runtime(prepared, monkeypatch):
     root, manifest = prepared
     asr_python = root / "asr-env/bin/python"
     structure_python = root / "structure-env/bin/python"
+    pitch_python = root / "pitch-env/bin/python"
     for name in set(cache_versions.ASR_PACKAGES + cache_versions.ALIGNMENT_PACKAGES):
         write_distribution(asr_python, name, "1.2.3")
-    for name in set(cache_versions.STRUCTURE_PACKAGES + cache_versions.PITCH_PACKAGES):
+    for name in cache_versions.STRUCTURE_PACKAGES:
         write_distribution(structure_python, name, "1.2.3")
+    for name in cache_versions.PITCH_PACKAGES:
+        write_distribution(pitch_python, name, "1.2.3")
     executable, library = root / "ffmpeg", root / "libdecoder.so"
     executable.write_bytes(b"local executable fingerprint fixture")
     library.write_bytes(b"local shared library fingerprint fixture")
@@ -586,7 +590,11 @@ def local_runtime(prepared, monkeypatch):
     return (
         root,
         manifest,
-        {"asr_python": str(asr_python), "structure_python": str(structure_python)},
+        {
+            "asr_python": str(asr_python),
+            "structure_python": str(structure_python),
+            "pitch_python": str(pitch_python),
+        },
     )
 
 
@@ -598,6 +606,15 @@ def test_runtime_verification_reads_real_selected_distribution_metadata(local_ru
     with pytest.raises(ValueError, match=r"package mismatch.*qwen-asr"):
         verify_runtime(manifest, "recognition", **environments)
     for operation in ("alignment", "pitch", "structure"):
+        verify_runtime(manifest, operation, **environments)
+
+
+def test_pitch_runtime_metadata_is_isolated_from_structure(local_runtime):
+    root, manifest, environments = local_runtime
+    write_distribution(root / "pitch-env/bin/python", "muscriptor", "2.0")
+    with pytest.raises(ValueError, match=r"package mismatch.*muscriptor"):
+        verify_runtime(manifest, "pitch", **environments)
+    for operation in ("recognition", "alignment", "structure"):
         verify_runtime(manifest, operation, **environments)
 
 
@@ -655,7 +672,7 @@ def test_runtime_verification_never_hashes_model_assets(local_runtime, monkeypat
 def bundled_pitch(prepared, tmp_path_factory):
     root, manifest = prepared
     image_root = tmp_path_factory.mktemp("immutable-image-prefix")
-    relative = "lib/python3.13/site-packages/torchcrepe/assets/full.pth"
+    relative = "lib/python3.13/site-packages/fixture/weights.bin"
     packaged = image_root / relative
     packaged.parent.mkdir(parents=True)
     (root / "pitch/full.pth").rename(packaged)

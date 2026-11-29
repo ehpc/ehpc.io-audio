@@ -19,7 +19,7 @@ DOWNLOAD_MAX_ATTEMPTS = int(os.environ.get("DOWNLOAD_MAX_ATTEMPTS", "3"))
 DOWNLOAD_RETRY_BACKOFF_S = float(os.environ.get("DOWNLOAD_RETRY_BACKOFF_S", "10"))
 
 MODAL_ENVIRONMENT = os.environ.get("MODAL_ENVIRONMENT", "").strip() or "ehpc-audio"
-MODAL_APP_NAME = os.environ.get("MODAL_APP_NAME", "audio-inference-v3")
+MODAL_APP_NAME = os.environ.get("MODAL_APP_NAME", "audio-inference-v4")
 MODEL_VOLUME_NAME = os.environ.get("MODEL_VOLUME_NAME", "audio-separator-models")
 PRODUCER_MANIFEST = Path(
     os.environ.get(

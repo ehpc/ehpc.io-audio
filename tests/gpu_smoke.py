@@ -24,7 +24,12 @@ def gpu_context(root: Path) -> ProcessingContext:
     if (
         not os.environ.get("MODAL_APP_NAME")
         or config.MODAL_APP_NAME
-        in {"audio-separator", "audio-separator-v2", "audio-inference-v3"}
+        in {
+            "audio-separator",
+            "audio-separator-v2",
+            "audio-inference-v3",
+            "audio-inference-v4",
+        }
         or os.environ.get("MODAL_APP_NAME") != config.MODAL_APP_NAME
         or os.environ.get("MODAL_TEST_GPU") not in {"L4", "L40S", GPU_POOL_SELECTOR}
     ):

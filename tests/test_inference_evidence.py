@@ -1,9 +1,7 @@
 """Deterministic evidence-policy regressions without neural dependencies."""
 
 import hashlib
-import io
 import json
-import zipfile
 from array import array
 from dataclasses import asdict, replace
 from typing import TYPE_CHECKING, cast
@@ -16,14 +14,6 @@ from separator.inference import InferenceRequest
 from separator.inference_runtime import run_inference
 from separator.lyrics import RecognitionChunk, TranscriptWord
 from separator.lyrics_reference import ReferenceLine, ReferencePhrase, ReferenceReview
-from separator.pitch import (
-    FRAME_SECONDS,
-    PitchAnalysis,
-    PitchTrack,
-    _pitch_rms,
-    assemble_pitch_prediction,
-    segment_frames,
-)
 from separator.structure import assemble_structure
 from separator.transcribe import SAMPLE_RATE, align_reference_acoustics
 
@@ -191,51 +181,6 @@ def test_previous_candidate_end_carries_across_phrase_boundaries(monkeypatch):
     )
     searches = [call for call in aligner.calls if call[0] == "search"]
     assert searches[1] == ("search", "blue", 2.0, 4.0, 6.75)
-
-
-@pytest.mark.parametrize("sample_count", [1, 511, 512, 513, 15999, 16000, 16001])
-def test_cpu_pitch_assembly_matches_original_numpy_rms(sample_count):
-    sample_rate = 16000
-    frame_count = sample_count // 160 + 1
-    audio = (0.002 * np.sin(np.arange(sample_count) * 0.17)).astype("<f4")
-    audio[: sample_count // 3] = 0
-    frequencies = np.full(frame_count, 440, dtype="<f4")
-    periodicities = np.full(frame_count, 0.9, dtype="<f4")
-    duration_s = sample_count / sample_rate
-    # Independent oracle: the original detector's exact NumPy implementation.
-    squared = np.pad(audio.astype(np.float64) ** 2, (512, 512))
-    cumulative = np.concatenate(([0.0], np.cumsum(squared)))
-    starts = np.arange(frame_count) * int(sample_rate * FRAME_SECONDS)
-    ends = np.minimum(starts + 1024, squared.size)
-    levels = np.sqrt((cumulative[ends] - cumulative[starts]) / 1024)
-    np.testing.assert_array_equal(
-        _pitch_rms(audio.tolist(), frame_count, sample_rate), levels
-    )
-    stream = io.BytesIO()
-    with zipfile.ZipFile(stream, "w") as archive:
-        archive.writestr("audio.f32", audio.tobytes())
-        archive.writestr("pitch.f32", frequencies.tobytes())
-        archive.writestr("periodicity.f32", periodicities.tobytes())
-        archive.writestr(
-            "metadata.json",
-            json.dumps({"sample_rate": sample_rate, "duration_s": duration_s}),
-        )
-    expected = PitchAnalysis(
-        duration_s,
-        duration_s,
-        [
-            PitchTrack(
-                "vocals-male",
-                segment_frames(
-                    frequencies.tolist(),
-                    periodicities.tolist(),
-                    levels.tolist(),
-                    duration_s,
-                ),
-            )
-        ],
-    )
-    assert assemble_pitch_prediction(stream.getvalue(), "vocals-male") == expected
 
 
 def test_baseline_gpu_alignment_returns_unfiltered_complete_windows(

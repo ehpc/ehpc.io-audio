@@ -28,7 +28,7 @@ from backend.routes import jobs
 from separator import cache_versions
 from separator.options import MixSpec, SeparationOptions
 from separator.pitch import pitch_from_json
-from separator.producer_manifest import save_manifest
+from separator.producer_manifest import load_manifest, save_manifest
 from separator.progress import JobPhase
 from separator.stems import INSTRUMENTS_STEM, VOCALS_STEM
 
@@ -442,6 +442,63 @@ def test_adding_lyrics_enriches_existing_karaoke_without_repeating_pitch(
     variants = worker_client.get(f"/api/songs/{first['song_id']}").json()["variants"]
     assert variants[0]["karaoke_work_id"] == added["work_id"]
     assert variants[0]["pitched_lyrics_work_id"] == added["work_id"]
+
+
+@pytest.mark.skipif(
+    not shutil.which("ffmpeg") or not shutil.which("ffprobe"),
+    reason="synthetic CPU inference requires FFmpeg",
+)
+def test_pitch_producer_change_regenerates_only_pitch_for_same_song(
+    worker_client, monkeypatch, tmp_path
+):
+    from test_e2e import _cpu_modal, _wait_for_terminal  # noqa: PLC0415
+
+    spawned = _cpu_modal(monkeypatch, tmp_path)
+    monkeypatch.setattr(queue, "detect_key", lambda audio, name, root: "C major")
+    monkeypatch.setattr(queue, "reference_metadata", lambda *args, **kwargs: None)
+    options = {
+        "detect_pitch": "true",
+        "extract_lyrics": "true",
+        "extract_vocals": "true",
+    }
+    first = _upload(
+        worker_client, data=tone_wav((440,), duration_s=1), **options
+    ).json()
+    assert (
+        _wait_for_terminal(worker_client, first["work_id"], timeout_s=30)["status"]
+        == "done"
+    )
+    before = coverage.signatures(
+        SeparationOptions(detect_pitch=True, extract_lyrics=True, extract_vocals=True)
+    )
+    original = worker_client.get(f"/api/jobs/{first['work_id']}/pitch")
+    assert original.status_code == 200
+    manifest = load_manifest(config.PRODUCER_MANIFEST)
+    save_manifest(
+        config.PRODUCER_MANIFEST,
+        replace(manifest, versions={**manifest.versions, "PITCH": "new-model"}),
+    )
+    after = coverage.signatures(
+        SeparationOptions(detect_pitch=True, extract_lyrics=True, extract_vocals=True)
+    )
+    assert after["audio:vocals"] == before["audio:vocals"]
+    assert after["lyrics"] == before["lyrics"]
+    assert after["pitch"] != before["pitch"]
+    assert after["pitched_lyrics"] != before["pitched_lyrics"]
+    previous_count = len(spawned)
+    retry = worker_client.post(
+        f"/api/songs/{first['song_id']}/work", data=options
+    ).json()
+    assert retry["work_id"] is not None
+    assert (
+        _wait_for_terminal(worker_client, retry["work_id"], timeout_s=30)["status"]
+        == "done"
+    )
+    assert [request.operation for request in spawned[previous_count:]] == ["pitch"]
+    assert (
+        worker_client.get(f"/api/jobs/{first['work_id']}/pitch").json()
+        == original.json()
+    )
 
 
 @pytest.mark.skipif(
