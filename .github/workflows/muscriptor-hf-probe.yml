@@ -87,6 +87,7 @@ jobs:
               },
           }
           summary_text = json.dumps(summary, sort_keys=True)
+          print(f"::notice file=.github/workflows/muscriptor-hf-probe.yml,line=1,title=Sanitized model metadata::{summary_text}")
           print(summary_text)
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as output:
               output.write("## MuScriptor gated access probe\n\n```json\n")
