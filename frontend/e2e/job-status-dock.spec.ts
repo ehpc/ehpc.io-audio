@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { randomBytes } from 'node:crypto';
 import { execFileSync, spawn } from 'node:child_process';
 import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -400,6 +400,148 @@ db.mark_done(job.id,[],None)
       expect(response.status()).toBe(204);
     }
   }
+});
+
+const seedCompletedDockSong = String.raw`
+import json,sys
+from backend import db
+from separator.options import SeparationOptions
+song_id,work_id=db.insert_job(sys.argv[1],"upload",sys.argv[2],SeparationOptions())
+with db._session() as c:
+    c.execute("UPDATE jobs SET title=? WHERE id=?",(sys.argv[2],work_id))
+db.mark_done(work_id,[],None)
+print(json.dumps([song_id,work_id]))
+`;
+
+async function seedCompletedSong(page: Page, title: string) {
+  const identity = await (await page.request.get('/api/auth/me')).json() as { id: string };
+  const [songId] = JSON.parse(execFileSync('uv', ['run', 'python', '-c', seedCompletedDockSong, identity.id, title], {
+    cwd: process.env.E2E_REPO_ROOT!, env: { ...process.env, DATA_DIR: process.env.E2E_DATA_DIR! }, encoding: 'utf8',
+  }).trim()) as [number, number];
+  return songId;
+}
+
+for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844 }]) {
+  authenticatedTest(`View result opens the completed song, dismisses its dock, and stays dismissed after reload at ${viewport.width}px`, async ({ page }, info) => {
+    await page.setViewportSize(viewport);
+    const songId = await seedCompletedSong(page, `View result fixture ${viewport.width}`);
+    try {
+      await page.goto('/');
+      const dock = page.locator('.job-dock');
+      await expect(dock).toContainText('Complete');
+      await dock.getByRole('button', { name: 'View result', exact: true }).click();
+      await expect(page.getByRole('heading', { name: `View result fixture ${viewport.width}`, exact: true })).toBeVisible();
+      await expect(dock).toHaveCount(0);
+      await page.screenshot({ path: info.outputPath(`view-result-dismissed-${viewport.width}.png`), animations: 'disabled' });
+
+      await page.reload();
+      await expect(page.getByRole('heading', { name: `View result fixture ${viewport.width}`, exact: true })).toBeVisible();
+      await expect(dock).toHaveCount(0);
+    } finally {
+      await page.goto('about:blank');
+      expect((await page.request.delete(`/api/songs/${songId}`, { headers: { Origin: process.env.E2E_BASE_URL! } })).status()).toBe(204);
+    }
+  });
+
+  authenticatedTest(`opening the same completed song hides only its dock at ${viewport.width}px`, async ({ page }, info) => {
+    await page.setViewportSize(viewport);
+    const otherSongId = await seedCompletedSong(page, `Different fixture ${viewport.width}`);
+    const trackedSongId = await seedCompletedSong(page, `Direct-open fixture ${viewport.width}`);
+    try {
+      await page.goto('/');
+      const dock = page.locator('.job-dock');
+      await expect(dock).toContainText('Direct-open fixture');
+      const history = page.getByRole('region', { name: 'History', exact: true });
+      if (viewport.width === 390) await page.getByRole('button', { name: 'Library', exact: true }).click();
+      await history.getByRole('button', { name: `Different fixture ${viewport.width}`, exact: true }).click();
+      await expect(page.getByRole('heading', { name: `Different fixture ${viewport.width}`, exact: true })).toBeVisible();
+      await expect(dock).toContainText('Complete');
+      await expect(dock).toContainText('Direct-open fixture');
+      if (viewport.width === 390) await page.getByRole('button', { name: 'Library', exact: true }).click();
+      await history.getByRole('button', { name: `Direct-open fixture ${viewport.width}`, exact: true }).click();
+      await expect(page.getByRole('heading', { name: `Direct-open fixture ${viewport.width}`, exact: true })).toBeVisible();
+      await expect(dock).toHaveCount(0);
+      await page.screenshot({ path: info.outputPath(`direct-song-dismissed-${viewport.width}.png`), animations: 'disabled' });
+
+      await page.reload();
+      await expect(page.getByRole('heading', { name: `Direct-open fixture ${viewport.width}`, exact: true })).toBeVisible();
+      await expect(dock).toHaveCount(0);
+    } finally {
+      await page.goto('about:blank');
+      for (const id of [otherSongId, trackedSongId]) {
+        expect((await page.request.delete(`/api/songs/${id}`, { headers: { Origin: process.env.E2E_BASE_URL! } })).status()).toBe(204);
+      }
+    }
+  });
+}
+
+authenticatedTest('a new queued job resurfaces after a completed job is acknowledged', async ({ page }) => {
+  const songId = await seedCompletedSong(page, 'Acknowledged fixture');
+  let queuedSongId: number | undefined;
+  let queuedWorkId: number | undefined;
+  try {
+    await page.goto('/');
+    const dock = page.locator('.job-dock');
+    await expect(dock).toContainText('Complete');
+    await dock.getByRole('button', { name: 'View result', exact: true }).click();
+    await expect(dock).toHaveCount(0);
+    const identity = await (await page.request.get('/api/auth/me')).json() as { id: string };
+    [queuedSongId, queuedWorkId] = JSON.parse(execFileSync('uv', ['run', 'python', '-c', String.raw`
+import json,sys
+from backend import db
+from separator.options import SeparationOptions
+song_id,work_id=db.insert_job(sys.argv[1],"upload","New queued fixture",SeparationOptions())
+with db._session() as c:
+    c.execute("UPDATE jobs SET title=? WHERE id=?",("New queued fixture",work_id))
+print(json.dumps([song_id,work_id]))
+`, identity.id], {
+      cwd: process.env.E2E_REPO_ROOT!, env: { ...process.env, DATA_DIR: process.env.E2E_DATA_DIR! }, encoding: 'utf8',
+    }).trim()) as [number, number];
+    await page.reload();
+    await expect(dock).toContainText('New queued fixture');
+    await expect(dock).toContainText('Queued · Waiting to start');
+  } finally {
+    await page.goto('about:blank');
+    if (queuedWorkId !== undefined) {
+      execFileSync('uv', ['run', 'python', '-c', 'import sys; from backend import db; db.mark_done(int(sys.argv[1]), [], None)', String(queuedWorkId)], {
+        cwd: process.env.E2E_REPO_ROOT!, env: { ...process.env, DATA_DIR: process.env.E2E_DATA_DIR! },
+      });
+    }
+    for (const id of [songId, queuedSongId].filter((value): value is number => value !== undefined)) {
+      expect([204, 404]).toContain((await page.request.delete(`/api/songs/${id}`, { headers: { Origin: process.env.E2E_BASE_URL! } })).status());
+    }
+  }
+});
+
+authenticatedTest('an active processing dock remains visible', async ({ page }) => {
+  const identity = await (await page.request.get('/api/auth/me')).json() as { id: string };
+  const [songId, workId] = JSON.parse(execFileSync('uv', ['run', 'python', '-c', String.raw`
+import json,sys,time
+from backend import db
+from separator.options import SeparationOptions
+song_id,work_id=db.insert_job(sys.argv[1],"upload","Active processing fixture",SeparationOptions())
+with db._session() as c:
+    c.execute("UPDATE jobs SET title=?,status='running',started_at=? WHERE id=?",("Active processing fixture",int(time.time()),work_id))
+print(json.dumps([song_id,work_id]))
+`, identity.id], {
+    cwd: process.env.E2E_REPO_ROOT!, env: { ...process.env, DATA_DIR: process.env.E2E_DATA_DIR! }, encoding: 'utf8',
+  }).trim()) as [number, number];
+  try {
+    await page.goto('/');
+    const dock = page.locator('.job-dock');
+    await expect(dock).toContainText('Processing audio');
+    await dock.getByRole('button', { name: 'View progress', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Active processing fixture', exact: true })).toBeVisible();
+    await expect(dock).toContainText('Active processing fixture');
+    await expect(dock.getByRole('button', { name: 'View progress', exact: true })).toBeVisible();
+  } finally {
+    await page.goto('about:blank');
+    execFileSync('uv', ['run', 'python', '-c', 'import sys; from backend import db; db.mark_done(int(sys.argv[1]), [], None)', String(workId)], {
+      cwd: process.env.E2E_REPO_ROOT!, env: { ...process.env, DATA_DIR: process.env.E2E_DATA_DIR! },
+    });
+    expect((await page.request.delete(`/api/songs/${songId}`, { headers: { Origin: process.env.E2E_BASE_URL! } })).status()).toBe(204);
+  }
+
 });
 
 for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844 }]) {

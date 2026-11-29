@@ -43,6 +43,8 @@ const App: Component = () => {
   const workOwners = new Map<number, number>();
   const workRefreshVersions = new Map<number, number>();
   let trackedSongId: number | null = null;
+  let restoringSongId: number | null = null;
+  let openedDuringRestore: number | null = null;
   let selectedWorkId: number | null = null;
   const deletedSongIds = new Set<number>();
   const acknowledgedCounts = new Map<number, number>();
@@ -55,6 +57,21 @@ const App: Component = () => {
   let libraryTrigger: HTMLButtonElement | undefined;
   let selectedFromLibrary = false;
   let viewingFromLibrary = false;
+  const dismissedJobKey = "dismissed-completed-job";
+  const isDismissedJob = (id: number) => {
+    try { return sessionStorage.getItem(dismissedJobKey) === String(id); }
+    catch { return false; }
+  };
+  const rememberDismissedJob = (id: number) => {
+    try { sessionStorage.setItem(dismissedJobKey, String(id)); } catch { /* Storage may be unavailable. */ }
+  };
+  const dismissCompletedJob = (songId: number, workId: number) => {
+    const tracked = trackedJob();
+    if (!tracked || tracked.id !== workId || tracked.status !== "done" || trackedSongId !== songId) return;
+    rememberDismissedJob(tracked.id);
+    setTrackedJob(null);
+    trackedSongId = null;
+  };
   const orderedHistory = createMemo(() => [...history()].sort((a, b) =>
     (librarySort() === "usage" ? b.open_count - a.open_count : 0) ||
     b.created_at - a.created_at || b.id - a.id));
@@ -127,7 +144,7 @@ const App: Component = () => {
     void refreshHistory();
   };
 
-  const refreshSelectedSong = async (id: number, scrollToken?: number, refreshWork = false) => {
+  const refreshSelectedSong = async (id: number, scrollToken?: number, refreshWork = false, acknowledgedWorkId: number | null = null) => {
     const revision = ++selectedRevision;
     try {
       const next = await getSong(id);
@@ -136,6 +153,10 @@ const App: Component = () => {
       for (const workId of next.summary.active_work_ids) watchWork(workId, id);
       setDetail(next);
       setSelectedJobRefreshError(null);
+      if (acknowledgedWorkId !== null) {
+        if (restoringSongId === id) openedDuringRestore = acknowledgedWorkId;
+        dismissCompletedJob(id, acknowledgedWorkId);
+      }
       if (refreshWork || job()?.id !== next.summary.latest_work_id) {
         const workId = next.summary.latest_work_id;
         const selection = selectionGeneration;
@@ -246,7 +267,10 @@ const App: Component = () => {
     });
   });
 
-  const selectSong = (song: SongSummary, scroll = false) => {
+  const selectSong = (song: SongSummary, scroll = false, acknowledge = true) => {
+    const tracked = trackedJob();
+    const acknowledgedWorkId = !acknowledge ? null : tracked?.status === "done" && trackedSongId === song.id
+      ? tracked.id : !tracked && restoringSongId === song.id && song.status === "done" ? song.latest_work_id : null;
     setResultsRefreshToken(value => value + 1);
     selectionGeneration++;
     selectedWorkId = song.latest_work_id;
@@ -259,7 +283,7 @@ const App: Component = () => {
     setAugmentation(null);
     setSubmissionNotice("");
     setHistoryScrollRequest(null);
-    void refreshSelectedSong(song.id, scroll ? ++historyScrollToken : undefined, true);
+    void refreshSelectedSong(song.id, scroll ? ++historyScrollToken : undefined, true, acknowledgedWorkId);
     for (const workId of song.active_work_ids) watchWork(workId, song.id);
   };
   const viewTrackedJob = () => {
@@ -270,7 +294,7 @@ const App: Component = () => {
     const open = (song: SongSummary) => {
       if (selection !== selectionGeneration || trackedSongId !== songId || trackedJob()?.id !== tracked.id) return;
       selectSong(song);
-      setJob(trackedJob());
+      setJob(tracked);
       setTab("workspace");
       if (libraryOpen()) { viewingFromLibrary = true; selectedFromLibrary = false; setLibraryOpen(false); }
       else requestAnimationFrame(() => { progressTarget?.scrollIntoView({ block: "start", behavior: "auto" }); progressTarget?.focus({ preventScroll: true }); });
@@ -284,14 +308,18 @@ const App: Component = () => {
     try {
       const current = await getCurrentSong();
       if (current && revision === selectedRevision && selectedId() === null) {
-        selectSong(current);
+        restoringSongId = current.id;
+        selectSong(current, false, false);
         const work = await getJob(current.latest_work_id);
-        if (!trackedJob()) {
-          setTrackedJob(workSnapshots.get(work.id) ?? work);
+        const latest = workSnapshots.get(work.id) ?? work;
+        if (openedDuringRestore === latest.id && latest.status === "done") rememberDismissedJob(latest.id);
+        restoringSongId = null;
+        if (!trackedJob() && !(latest.status === "done" && (openedDuringRestore === latest.id || isDismissedJob(latest.id)))) {
+          setTrackedJob(latest);
           trackedSongId = current.id;
         }
       }
-    } catch { /* A failed initial load leaves the workspace empty. */ }
+    } catch { restoringSongId = null; /* A failed initial load leaves the workspace empty. */ }
     void refreshHistory();
   });
   const onSubmitted = (newJob: JobDTO | null, songId: number, token?: number, targetSongId?: number) => {
@@ -365,7 +393,13 @@ const App: Component = () => {
       setResultsRefreshToken(value => value + 1);
       void refreshHistory();
       const id = selectedId();
-      if (id !== null) void refreshSelectedSong(id, undefined, true);
+      if (id !== null) {
+        const tracked = trackedJob();
+        const summary = detail()?.summary;
+        const workId = tracked?.status === "done" && trackedSongId === id
+          ? tracked.id : !tracked && restoringSongId === id && summary?.status === "done" ? summary.latest_work_id : null;
+        void refreshSelectedSong(id, undefined, true, workId);
+      }
     }
   };
   const LibraryHistory = () => <HistoryView jobs={orderedHistory()} selectedId={selectedId()} sort={librarySort()} onSortChange={setLibrarySort} onSelect={onHistorySelect} onDeleted={onDeleted} />;

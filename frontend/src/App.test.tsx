@@ -47,6 +47,7 @@ const second = song(2, "Other song");
 let scrollIntoViewDescriptor: PropertyDescriptor | undefined;
 beforeEach(() => {
   scrollIntoViewDescriptor = Object.getOwnPropertyDescriptor(Element.prototype, "scrollIntoView");
+  sessionStorage.clear();
   vi.clearAllMocks();
   vi.mocked(api.getCurrentSong).mockResolvedValue(null);
   vi.mocked(api.listSongs).mockResolvedValue([first, second]);
@@ -145,6 +146,30 @@ it("keeps cached downloads visible and reports a failed same-song refresh", asyn
   await userEvent.click(await screen.findByRole("button", { name: "Harbor song", exact: true }));
   expect(await screen.findByRole("alert")).toHaveTextContent("offline");
   expect(download).toBeVisible();
+});
+
+it("keeps the completed job notification when opening its results fails", async () => {
+  vi.mocked(api.getCurrentSong).mockResolvedValue(first);
+  render(() => <App />);
+  const viewResult = await screen.findByRole("button", { name: "View result" });
+  await screen.findByRole("link", { name: "Download vocals.mp3" });
+  vi.mocked(api.getSong).mockRejectedValueOnce(new Error("offline"));
+  await userEvent.click(viewResult);
+  expect(await screen.findByRole("alert")).toHaveTextContent("offline");
+  expect(screen.getByRole("button", { name: "View result" })).toBeVisible();
+});
+
+it("dismisses a completed notification when returning to its song in Workspace", async () => {
+  vi.mocked(api.getCurrentSong).mockResolvedValue(first);
+  render(() => <App />);
+  expect(await screen.findByRole("button", { name: "View result" })).toBeVisible();
+  await screen.findByRole("heading", { name: "Harbor song", level: 2 });
+  await userEvent.click(screen.getByRole("button", { name: "Profile" }));
+  expect(screen.getByText("Profile contents")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Workspace" }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "View result" })).not.toBeInTheDocument());
+  expect(screen.getByRole("heading", { name: "Harbor song", level: 2 })).toBeVisible();
+  expect(screen.getByRole("link", { name: "Download vocals.mp3" })).toBeVisible();
 });
 
 it("ignores a late song detail after a newer selection", async () => {
