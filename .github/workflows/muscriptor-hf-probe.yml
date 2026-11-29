@@ -1,0 +1,94 @@
+name: Temporary MuScriptor HF authorization probe
+
+on:
+  push:
+    branches: [ops/muscriptor-hf-probe]
+
+permissions:
+  contents: read
+
+jobs:
+  gated-model-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Probe pinned gated config and weight metadata
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_HOME: ${{ runner.temp }}/muscriptor-hf-private
+        run: |
+          python - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          from urllib.error import HTTPError
+          from urllib.parse import urlsplit
+          from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+          revision = "8809fdfbed2affa7ade94a7059e746e3880720e7"
+          base = f"https://huggingface.co/MuScriptor/muscriptor-large/resolve/{revision}"
+          token = os.environ.get("HF_TOKEN")
+          if not token:
+              raise SystemExit("HF_TOKEN is unavailable to this authorized workflow")
+          Path(os.environ["HF_HOME"]).mkdir(mode=0o700, parents=True, exist_ok=True)
+
+          class SafeRedirect(HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
+                  if redirected is None:
+                      return None
+                  if urlsplit(req.full_url).netloc != urlsplit(newurl).netloc:
+                      redirected.remove_header("Authorization")
+                      redirected.remove_header("authorization")
+                  return redirected
+
+          opener = build_opener(SafeRedirect())
+
+          def request(path, method):
+              req = Request(
+                  f"{base}/{path}",
+                  headers={"Authorization": f"Bearer {token}"},
+                  method=method,
+              )
+              try:
+                  return opener.open(req, timeout=45)
+              except HTTPError as error:
+                  print(f"::error::Hugging Face {method} {path} returned HTTP {error.code}")
+                  raise SystemExit(1) from None
+
+          with request("config.json", "GET") as response:
+              config_bytes = response.read(16385)
+          if len(config_bytes) > 16384:
+              raise SystemExit("Config exceeds expected small metadata size")
+          config = json.loads(config_bytes)
+          expected = {"model_type": "muscriptor", "variant": "large", "dim": 1536, "num_heads": 24, "num_layers": 48}
+          for key, value in expected.items():
+              if config.get(key) != value:
+                  raise SystemExit(f"Pinned model config mismatch for {key}")
+
+          with request("model.safetensors", "HEAD") as response:
+              status = response.status
+              headers = response.headers
+          weight_bytes = headers.get("x-linked-size") or headers.get("content-length")
+          if not weight_bytes or not weight_bytes.isdecimal() or int(weight_bytes) <= 0:
+              raise SystemExit("Authorized model HEAD did not provide a positive size")
+          lfs_etag = headers.get("x-linked-etag", "").strip('"')
+          config_sha256 = hashlib.sha256(config_bytes).hexdigest()
+          summary = {
+              "model": "MuScriptor/muscriptor-large",
+              "revision": revision,
+              "config": {**expected, "bytes": len(config_bytes), "sha256": config_sha256},
+              "weight_head": {
+                  "http_status": status,
+                  "bytes": int(weight_bytes),
+                  "lfs_etag": lfs_etag or None,
+                  "whole_file_sha256_verified": False,
+              },
+          }
+          summary_text = json.dumps(summary, sort_keys=True)
+          print(summary_text)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as output:
+              output.write("## MuScriptor gated access probe\n\n```json\n")
+              output.write(summary_text + "\n```\n")
+          PY
