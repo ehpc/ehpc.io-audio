@@ -203,6 +203,9 @@ jobs:
             --volume audio-separator-models \
             --environment "$MODAL_ENVIRONMENT" \
             --prepared-models-root "$RUNNER_TEMP/audio-prepared-models"
+      - name: Check pitch audio input contract on CPU
+        timeout-minutes: 4
+        run: uv run python tests/pitch_audio_contract_modal.py
       - name: Deploy isolated primary Modal app
         run: uv run modal deploy separator/modal_app.py --name "$MODAL_APP_NAME" --env "$MODAL_ENVIRONMENT"
       - name: Run primary GPU smoke cases

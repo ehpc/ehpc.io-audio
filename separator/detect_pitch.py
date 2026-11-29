@@ -4,7 +4,6 @@
 # ruff: noqa: PLC0415
 import json
 import math
-import subprocess
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -36,9 +35,19 @@ def _source_notes(events: Iterable[CompletedVoiceEvent], duration: float) -> lis
     return notes
 
 
+def _load_pitch_audio(source: Path):
+    """Use MuScriptor's own channel averaging and 16 kHz resampling."""
+    import torch  # ty: ignore[unresolved-import]
+    from muscriptor.utils.audio import load_audio  # ty: ignore[unresolved-import]
+
+    audio = load_audio(source, target_sr=SAMPLE_RATE)
+    if audio.numel() == 0 or not torch.isfinite(audio).all():
+        raise ValueError("Pitch detection requires finite, nonempty audio")
+    return audio, audio.shape[-1] / SAMPLE_RATE
+
+
 def predict_pitch(source: Path, model_cache: Path, *, device: str = "cuda") -> bytes:
     """Transcribe one uncut source, retaining all overlapping voice notes."""
-    import numpy as np
     import torch  # ty: ignore[unresolved-import]
     from muscriptor.events import NoteEndEvent  # ty: ignore[unresolved-import]
     from muscriptor.transcription_model import (  # ty: ignore[unresolved-import]
@@ -50,31 +59,7 @@ def predict_pitch(source: Path, model_cache: Path, *, device: str = "cuda") -> b
         if not path.is_file():
             raise FileNotFoundError(f"Prepared MuScriptor asset missing: {path}")
 
-    decoded = subprocess.run(
-        [
-            "ffmpeg",
-            "-nostdin",
-            "-v",
-            "error",
-            "-i",
-            str(source),
-            "-map",
-            "0:a:0",
-            "-ac",
-            "1",
-            "-ar",
-            str(SAMPLE_RATE),
-            "-f",
-            "f32le",
-            "pipe:1",
-        ],
-        check=True,
-        capture_output=True,
-    ).stdout
-    audio = np.frombuffer(decoded, dtype="<f4").copy()
-    if not audio.size or not np.isfinite(audio).all():
-        raise ValueError("Pitch detection requires finite, nonempty audio")
-    duration = audio.size / SAMPLE_RATE
+    audio, duration = _load_pitch_audio(source)
     model = TranscriptionModel.load_model(weights, device=device)
     events = (
         (
@@ -84,10 +69,10 @@ def predict_pitch(source: Path, model_cache: Path, *, device: str = "cuda") -> b
             event.start_event.instrument,
         )
         for event in model.transcribe(
-            (torch.from_numpy(audio).unsqueeze(0), SAMPLE_RATE),
+            (audio, SAMPLE_RATE),
             instruments=["voice"],
             batch_size=1,
-            prelude_forcing=True,
+            prelude_forcing=False,
         )
         if isinstance(event, NoteEndEvent)
     )

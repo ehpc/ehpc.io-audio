@@ -474,7 +474,7 @@
     "ALIGNMENT_MODEL": "torchaudio/MMS_FA",
     "ASR": "qwen3-asr-bf16-window25-batch2-tokens512-v1",
     "ASR_SAMPLE_RATE": 16000,
-    "PITCH": "muscriptor-2d8f3289cd65b743fb2aee9ce78131214a744ca4-large-8809fdfbed2affa7ade94a7059e746e3880720e7-voice-events-v1",
+    "PITCH": "muscriptor-2d8f3289cd65b743fb2aee9ce78131214a744ca4-large-8809fdfbed2affa7ade94a7059e746e3880720e7-native-audio-no-prelude-v3",
     "QWEN_MODEL": "Qwen/Qwen3-ASR-1.7B",
     "QWEN_REVISION": "7278e1e70fe206f11671096ffdd38061171dd6e5",
     "STEM": "audio-separator-0.44.1-mp3-defaults-v1",

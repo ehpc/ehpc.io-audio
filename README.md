@@ -796,17 +796,19 @@ voice-note estimator. When an API request selects no vocal output, full vocals
 are extracted internally for analysis without adding a vocal download.
 
 The estimator is [MuScriptor Large](https://github.com/muscriptor/muscriptor),
-conditioned on voice and applied to the full original stem. Its note events retain
+conditioned on voice and applied to the full original stem. Its own audio loader
+decodes, averages channels and resamples to mono 16 kHz once. Note events retain
 their source timing and overlapping pitches; no beat-grid quantization or external
 clip segmentation is applied. Notes are discrete MIDI pitches, not measured
 glissandi or cents. Displayed frequencies are nominal equal-tempered values;
 confidence and detuning are unavailable. New pitch JSON uses schema version 2;
-existing version 1 results remain readable snapshots. Bleed, harmonies, noisy
-recordings and octave errors can still produce incorrect or fragmented notes.
+existing version 1 results remain readable snapshots. Instrument bleed may be
+mistaken for voice, and harmonies, noisy recordings and octave errors can also
+produce incorrect or fragmented notes.
 
-An isolated A10 proof transcribed a 301.92-second vocal stem end to end in
-43.7 seconds, emitting 402 notes with about 11.1 GB peak reserved GPU memory.
-This is one runtime observation, not a quality benchmark or an L4 guarantee.
+An isolated A10 proof with the current input and transcription settings processed
+a 301.92-second vocal stem in 47.7 seconds, emitting 346 notes with about 11.2 GB
+peak reserved GPU memory. This is not a quality benchmark or an L4 guarantee.
 
 A separate, default-off microphone tuner uses local browser Web Audio and
 Pitchy 4.1.0 to show the nearest equal-tempered note from A440 and signed cents.

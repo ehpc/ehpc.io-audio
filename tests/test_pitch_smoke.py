@@ -12,6 +12,7 @@ import pytest
 from gpu_smoke import gpu_context
 from lyrics_fixture import full_sung_song
 
+from separator.artifact_cache import digest
 from separator.modal_app import TIMEOUT
 from separator.options import SeparationOptions
 from separator.pitch import pitch_from_json
@@ -27,6 +28,7 @@ def test_deployed_full_singing_per_stem_words_and_fractional_transform(
     started = time.monotonic()
     source_path = tmp_path / "auld-lang-syne-full.ogg"
     source_path.write_bytes(source)
+    context = gpu_context(tmp_path / "computed")
     result = run_processing(
         source_path,
         SeparationOptions(
@@ -38,12 +40,44 @@ def test_deployed_full_singing_per_stem_words_and_fractional_transform(
             tempo_percent=125,
         ),
         tmp_path,
-        gpu_context(tmp_path / "computed"),
+        context,
     )
     elapsed = time.monotonic() - started
     assert list(result.audio) == ["vocals", "lead", "backing", "drums-vocals"]
     assert result.pitch_json is not None
     analysis = pitch_from_json(result.pitch_json)
+    transcript = result.transcript
+    assert transcript is not None
+    evidence = os.environ.get("PITCH_EVIDENCE_DIR")
+    if evidence:
+        directory = Path(evidence)
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / "pitch.json").write_text(result.pitch_json, "utf-8")
+        (directory / "transcript.json").write_text(
+            json.dumps(asdict(transcript), ensure_ascii=False), "utf-8"
+        )
+        for label, audio in result.audio.items():
+            (directory / f"{label}.mp3").write_bytes(audio.data)
+        for track in analysis.tracks:
+            stem_data = result.audio[track.label].data
+            key = context.key("pitch", digest(stem_data))
+            raw = context.root / "inference" / f"{key}.bin"
+            (directory / f"{track.label}-source-notes.json").write_bytes(
+                raw.read_bytes()
+            )
+        (directory / "runtime.json").write_text(
+            json.dumps(
+                {
+                    "elapsed_s": elapsed,
+                    "source_bytes": len(source),
+                    "notes": {
+                        track.label: len(track.notes) for track in analysis.tracks
+                    },
+                    "words": len(analysis.words),
+                }
+            ),
+            "utf-8",
+        )
     assert [track.label for track in analysis.tracks] == ["vocals", "lead", "backing"]
     assert 141 < analysis.source_duration_s < 142
     backing_path = tmp_path / "drums-vocals.mp3"
@@ -87,8 +121,6 @@ def test_deployed_full_singing_per_stem_words_and_fractional_transform(
     assert any(count > 1 for count in associations.values()), (
         "Real singing must retain word-to-many-note links"
     )
-    transcript = result.transcript
-    assert transcript is not None
     assert transcript.timestamp_reference == "original"
     assert transcript.segments[-1].end_s > 100
     recognized = " ".join(segment.text for segment in transcript.segments).casefold()
@@ -110,29 +142,6 @@ def test_deployed_full_singing_per_stem_words_and_fractional_transform(
         assert output.start_s == pytest.approx(original.start_s / 1.25)
         assert output.end_s == pytest.approx(original.end_s / 1.25)
         assert output.text == original.text
-    evidence = os.environ.get("PITCH_EVIDENCE_DIR")
-    if evidence:
-        directory = Path(evidence)
-        directory.mkdir(parents=True, exist_ok=True)
-        (directory / "pitch.json").write_text(result.pitch_json, "utf-8")
-        (directory / "transcript.json").write_text(
-            json.dumps(asdict(transcript), ensure_ascii=False), "utf-8"
-        )
-        for label, audio in result.audio.items():
-            (directory / f"{label}.mp3").write_bytes(audio.data)
-        (directory / "runtime.json").write_text(
-            json.dumps(
-                {
-                    "elapsed_s": elapsed,
-                    "source_bytes": len(source),
-                    "notes": {
-                        track.label: len(track.notes) for track in analysis.tracks
-                    },
-                    "words": len(analysis.words),
-                }
-            ),
-            "utf-8",
-        )
     print(
         "SMOKE_PITCH_FULL_SONG "
         + json.dumps(
