@@ -783,6 +783,19 @@ for (const viewport of [mobile, desktop]) {
       const reader = view.getByLabel('Current karaoke line');
       await expect(reader.getByRole('group', { name: 'Current lyrics' })).toContainText('Quiet river sings');
       await expect(reader.getByRole('group', { name: 'Next lyrics' })).toContainText(`go go don't stop again`);
+      const timeline = view.getByRole('region', { name: 'Scrollable vocal melody timeline' });
+      const lineLane = timeline.getByLabel('Timed lyric lines');
+      const phrase = lineLane.getByRole('button', { name: 'Quiet river sings, lyric line' });
+      const partialPhrase = lineLane.getByRole('button', { name: "go go don't stop again, lyric line" });
+      await expect(phrase).toBeVisible();
+      await expect(partialPhrase).toBeVisible();
+      await expect(phrase).toHaveCSS('left', '254px');
+      await expect(phrase).toHaveCSS('width', '200px');
+      await phrase.focus();
+      await expect(page.getByRole('tooltip')).toHaveText('Quiet river sings');
+      await phrase.blur();
+      if (viewport.width === mobile.width) await timeline.evaluate(element => { element.scrollLeft = 160; });
+      await compare(timeline, info, `timeline-lyric-lines-${viewport.width}.png`);
       const pitches = view.getByRole('button', { name: 'Pitches', exact: true });
       await pitches.click();
       await expect(reader.getByRole('group', { name: 'Current lyrics' })
@@ -1162,7 +1175,7 @@ for (const viewport of [mobile, desktop]) {
         await note.evaluate((element, edge) => {
           const scroller = element.closest('.pitch-viewport')!;
           const bounds = element.getBoundingClientRect();
-          const lane = scroller.querySelector(`.pitch-${edge}`)!.getBoundingClientRect();
+          const lane = scroller.querySelector(edge === 'words' ? '.pitch-lines, .pitch-words' : '.pitch-ruler')!.getBoundingClientRect();
           scroller.scrollTop += edge === 'ruler' ? bounds.top - lane.bottom - 4 : bounds.bottom - lane.top + 4;
         }, boundary);
         const geometry = await note.evaluate(element => {
@@ -1171,7 +1184,7 @@ for (const viewport of [mobile, desktop]) {
           return {
             top: box.top, bottom: box.bottom,
             rulerBottom: scroller.querySelector('.pitch-ruler')!.getBoundingClientRect().bottom,
-            wordsTop: scroller.querySelector('.pitch-words')!.getBoundingClientRect().top,
+            wordsTop: scroller.querySelector('.pitch-lines, .pitch-words')!.getBoundingClientRect().top,
             hit: document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest('.pitch-note') === element,
           };
         });

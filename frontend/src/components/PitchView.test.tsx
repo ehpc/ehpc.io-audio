@@ -291,6 +291,61 @@ function withTimedLyrics(source: JobDTO): JobDTO {
       onset_s: 1.25, end_s: 3.75, onset_source: "acoustic", words: [{ word_index: 0, token_index: 0 }] }],
   } };
 }
+
+it("places incomplete lyric lines at their real output bounds without duplicating complete word labels", async () => {
+  const source = withTimedLyrics(job());
+  source.transcript!.presentation_lines = [
+    { text: "world rises", source_kind: "canonical", source_index: 0, canonical_line_index: 0,
+      onset_s: 1.25, end_s: 3.75, onset_source: "acoustic", words: [{ word_index: 0, token_index: 0 }] },
+    { text: "world beyond the sea", source_kind: "canonical", source_index: 1, canonical_line_index: 1,
+      onset_s: 5, end_s: 10, onset_source: "acoustic", words: [] },
+    { text: "Unknown words", source_kind: "canonical", source_index: 2, canonical_line_index: 2,
+      onset_s: null, end_s: null, onset_source: "unknown", words: [] },
+    { text: "Source clock fallback", source_kind: "segment", source_index: 3, canonical_line_index: null,
+      onset_s: 15, end_s: 20, onset_source: "acoustic", words: [] },
+  ];
+  // A real measured word can straddle the line boundary and still cover the line.
+  source.pitch = { ...pitch, words: [{ ...pitch.words[0], start_s: 0.9, end_s: 1.4 },
+    { text: "rises", start_s: 2.4, end_s: 3.1, probability: null }, { text: "world", start_s: 4, end_s: 5, probability: null }] };
+  source.lyric_pitch_lines = [
+    { source_kind: "canonical", source_index: 0, canonical_line_index: 0, start_s: 1, end_s: 3,
+      bounds_source: "acoustic", words: [], tracks: [] },
+    { source_kind: "canonical", source_index: 1, canonical_line_index: 1, start_s: 4, end_s: 8,
+      bounds_source: "acoustic", words: [], tracks: [] },
+    { source_kind: "canonical", source_index: 2, canonical_line_index: 2, start_s: null, end_s: null,
+      bounds_source: "unknown", words: [], tracks: [] },
+    { source_kind: "segment", source_index: 999, canonical_line_index: null, start_s: 2, end_s: 3,
+      bounds_source: "acoustic", words: [], tracks: [] },
+  ];
+  render(() => <PitchView job={source} />);
+  const timeline = screen.getByRole("region", { name: "Scrollable vocal melody timeline" });
+  const lines = within(timeline).getByLabelText("Timed lyric lines");
+  const partial = within(lines).getByRole("button", { name: "world beyond the sea, lyric line" });
+  expect(partial).toHaveStyle({ left: "454px", width: "400px" });
+  expect(within(lines).getByRole("button", { name: "Source clock fallback, lyric line" }))
+    .toHaveStyle({ left: "1254px", width: "400px" });
+  expect(within(lines).queryByRole("button", { name: "world rises, lyric line" })).not.toBeInTheDocument();
+  expect(within(lines).queryByRole("button", { name: "Unknown words, lyric line" })).not.toBeInTheDocument();
+  expect(within(timeline).getAllByRole("button", { name: "world, approximate word timing" })).toHaveLength(2);
+  fireEvent.pointerEnter(partial, { pointerType: "mouse" });
+  expect(screen.getByRole("tooltip")).toHaveTextContent("world beyond the sea");
+  await userEvent.click(partial);
+  expect(document.querySelector<HTMLAudioElement>("audio:not([hidden])")!.currentTime).toBe(5);
+});
+
+it("shows a timed line even when there is no word-alignment lane", () => {
+  const source = withTimedLyrics(job());
+  source.pitch = { ...pitch, word_alignment: null, words: [] };
+  source.transcript!.presentation_lines[0] = {
+    text: "Only the line is known", source_kind: "segment", source_index: 0, canonical_line_index: null,
+    onset_s: 5, end_s: 10, onset_source: "acoustic", words: [],
+  };
+  render(() => <PitchView job={source} />);
+  const timeline = screen.getByRole("region", { name: "Scrollable vocal melody timeline" });
+  expect(within(timeline).getByRole("button", { name: "Only the line is known, lyric line" }))
+    .toHaveStyle({ left: "454px", width: "400px" });
+  expect(within(timeline).queryByLabelText("Approximate sung words")).not.toBeInTheDocument();
+});
 it("pairs the selected compatible instrument and vocal works for timing practice at 75 percent gain", async () => {
   const gain = { gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() };
   const node = { connect: () => gain, disconnect: vi.fn() };

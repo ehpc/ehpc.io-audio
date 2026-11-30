@@ -404,9 +404,11 @@ html:has(.job-dock), html:has(.outputs-navigation:not([hidden])) { scroll-paddin
 .pitch-playhead { stroke: #f97316; stroke-width: 2; pointer-events: none; }
 .pitch-voice-trace { fill: none; stroke: #38bdf8; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
 .pitch-voice-legend::before { content: ''; display: inline-block; width: 1.25em; border-top: 3px solid #38bdf8; vertical-align: middle; margin-right: .4em; }
-.pitch-words { position: sticky; bottom: 0; height: 64px; z-index: 4; background: hsl(var(--card)); border-top: 1px solid hsl(var(--border)); }
+.pitch-words, .pitch-lines { position: sticky; bottom: 0; height: 64px; z-index: 4; background: hsl(var(--card)); border-top: 1px solid hsl(var(--border)); }
+.pitch-lines-with-words { bottom: 64px; }
+.pitch-line { background: hsl(var(--muted)); }
 .pitch-word-label { position: sticky; left: 0; display: flex; flex-direction: column; justify-content: center; padding: 4px; width: 54px; height: 64px; background: hsl(var(--muted)); z-index: 5; font-size: 11px; }
-.pitch-word { position: absolute; top: 6px; min-height: 44px; padding: 4px 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; border: 1px solid hsl(var(--border)); border-radius: 4px; font-size: 13px; }
+.pitch-word, .pitch-line { position: absolute; top: 6px; min-height: 44px; padding: 4px 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; border: 1px solid hsl(var(--border)); border-radius: 4px; font-size: 13px; }
 .pitch-word-selected { background: hsl(var(--accent)); border-color: hsl(var(--primary)); }
 .pitch-word-unlinked { border-style: dashed; color: hsl(var(--muted-foreground)); }
 .pitch-selection { min-height: 44px; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }

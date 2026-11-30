@@ -852,6 +852,12 @@ vocal register, while every detected high/low row remains reachable by scrolling
 Word chips show only the lyric text, without appended note counts; literal
 numbers in lyrics are preserved. Selecting a word still seeks its first linked
 note and highlights all associated notes, or uses its word onset when unlinked.
+When a timed lyric line is not fully represented by the existing word chips,
+the timeline also shows its full text in a separate line lane over the known
+line interval. Selecting it seeks to the line start; hover or focus reveals the
+complete text when the interval is too narrow. Complete word-chip lines are not
+duplicated, and lines without known bounds are not placed on the timeline. The
+line interval does not imply individual word timings.
 
 A transport row sits immediately above the karaoke lyrics,
 below the graph and selection details. The center icon and accessible action

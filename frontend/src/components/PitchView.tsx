@@ -8,6 +8,7 @@ import { LivePitchTrace } from "~/lib/livePitchTrace";
 import type { MicrophonePitch } from "~/lib/microphonePitch";
 import { sameMediaSession } from "~/lib/mediaSession";
 import { DEFAULT_TIMING_VOLUME, TimingAudio } from "~/lib/timingAudio";
+import { lexicalMatches } from "~/lib/karaoke";
 import { FULL_TIMING_LEVEL, TIMING_HINT_LABELS, timingSelection, timingPracticeLines, type TimingHintLevel } from "~/lib/timingPractice";
 import { Button } from "~/components/button";
 import TimelineKaraoke, { LYRIC_FONT } from "./TimelineKaraoke";
@@ -44,6 +45,38 @@ function timeLabel(seconds: number): string {
   return `${minutes}:${((centiseconds % 6000) / 100).toFixed(2).padStart(5, "0")}`;
 }
 
+interface TimelineLine {
+  text: string;
+  start_s: number;
+  end_s: number;
+}
+
+// Pitch words use the output clock; transcript projections use the source clock.
+// Only omit a line when the existing word chips already spell the entire line.
+function timelineLines(job: JobDTO): TimelineLine[] {
+  const rate = (job.pitch?.tempo_percent ?? job.options.tempo_percent) / 100;
+  if (!job.transcript || !job.pitch || !Number.isFinite(rate) || rate <= 0) return [];
+  const tokens = (text: string) => lexicalMatches(text.normalize("NFC").toLocaleLowerCase()).map(match => match[0]);
+  return job.transcript.presentation_lines.flatMap((line, index) => {
+    const association = job.lyric_pitch_lines?.[index];
+    const matching = association && association.source_kind === line.source_kind
+      && association.source_index === line.source_index && association.canonical_line_index === line.canonical_line_index
+      && association.start_s !== null && association.end_s !== null
+      && Number.isFinite(association.start_s) && Number.isFinite(association.end_s)
+      && association.start_s >= 0 && association.end_s > association.start_s;
+    const start_s = matching ? association.start_s : line.onset_s === null ? null : line.onset_s / rate;
+    const end_s = matching ? association.end_s : line.end_s === null ? null : line.end_s / rate;
+    if (start_s === null || end_s === null || !Number.isFinite(start_s) || !Number.isFinite(end_s)
+      || start_s < 0 || end_s <= start_s || !line.text.trim()) return [];
+    const expected = tokens(line.text);
+    const shown = job.pitch!.words.filter(word => word.start_s < end_s && word.end_s > start_s)
+      .flatMap(word => tokens(word.text));
+    if (expected.length > 0 && shown.some((_, i) => expected.every((word, j) => word === shown[i + j]))) return [];
+    return [{ text: line.text, start_s, end_s }];
+  });
+}
+
+
 interface TimeTick {
   seconds: number;
   label: string;
@@ -70,6 +103,8 @@ interface HoverAnchor {
 const PitchTimeline: Component<PitchViewProps> = (props) => {
   const analysis = () => props.job.pitch!;
   const timingLines = createMemo(() => timingPracticeLines(props.job));
+  const lyricLines = createMemo(() => timelineLines(props.job));
+  const hasWordLane = () => Boolean(analysis().word_alignment || analysis().words.length > 0);
   const [trackLabel, setTrackLabel] = createSignal(analysis().tracks[0]?.label ?? "");
   const [zoom, setZoom] = createSignal(100);
   const [position, setPosition] = createSignal(0);
@@ -285,6 +320,12 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
     if (!updateHoverPosition(event, target, word)) hoverTooltip(event, target, word, word.text);
   };
   const scrollTooltip = () => {
+    const focused = document.activeElement;
+    const current = tooltip();
+    if (!hoverAnchor && current && focused instanceof Element && focused.getAttribute("aria-describedby") === tooltipId) {
+      showTooltip(focused, current.key, current.lyrics, current.note);
+      return;
+    }
     const anchor = hoverAnchor;
     if (!anchor || tooltip()?.key !== anchor.key || !anchor.target.isConnected) { dismissTooltip(); return; }
     const hit = document.elementFromPoint(anchor.x, anchor.y);
@@ -799,7 +840,7 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
     if (!viewport || pitches.length === 0) return;
     const middle = pitches[Math.floor(pitches.length / 2)];
     const rowCenter = 32 + (rows()[0] - middle + 0.5) * ROW_HEIGHT;
-    const availableHeight = viewport.clientHeight - (analysis().word_alignment || analysis().words.length > 0 ? 64 : 0);
+    const availableHeight = viewport.clientHeight - (hasWordLane() ? 64 : 0) - (lyricLines().length ? 64 : 0);
     moveViewport(viewport.scrollLeft, rowCenter - availableHeight / 2);
   });
   const updatePosition = () => {
@@ -1033,6 +1074,24 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
                 <line x1={position() * zoom()} x2={position() * zoom()} y1="0" y2={pitchHeight()} class="pitch-playhead" />
               </svg>
             </div>
+            <Show when={lyricLines().length > 0}>
+              <div class="pitch-lines" classList={{ "pitch-lines-with-words": hasWordLane() }} style={{ width: `${width() + AXIS_WIDTH}px` }} aria-label="Timed lyric lines">
+                <span class="pitch-word-label">Lines</span>
+                <For each={lyricLines()}>{line =>
+                  <button type="button" class="pitch-line"
+                    style={{ left: `${AXIS_WIDTH + line.start_s * zoom()}px`, width: `${Math.max(4, (line.end_s - line.start_s) * zoom())}px` }}
+                    aria-label={`${line.text}, lyric line`}
+                    aria-describedby={tooltip()?.key === line ? tooltipId : undefined}
+                    onPointerEnter={event => hoverWord(event, event.currentTarget, line)} onPointerLeave={dismissTooltip}
+                    onPointerMove={event => { if (event.pointerType === "mouse" || event.pointerType === "pen") hoverWord(event, event.currentTarget, line); }}
+                    onFocus={event => { hoverAnchor = undefined; showTooltip(event.currentTarget, line, line.text); }} onBlur={dismissTooltip}
+                    onKeyDown={event => { if (event.key === "Escape") dismissTooltip(); }}
+                    onClick={event => { setSelectedWord(null); setSelectedNote(null); seek(line.start_s); showTooltip(event.currentTarget, line, line.text); }}>
+                    {line.text}
+                  </button>
+                }</For>
+              </div>
+            </Show>
             <Show when={analysis().word_alignment || analysis().words.length > 0}>
               <div class="pitch-words" style={{ width: `${width() + AXIS_WIDTH}px` }} aria-label="Approximate sung words">
                 <span class="pitch-word-label">Words<br /><small>≈ timing</small></span>

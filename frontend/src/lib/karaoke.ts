@@ -36,7 +36,7 @@ export interface KaraokeWordState {
 }
 
 // Same lexical boundaries as lyrics_reference.tokens; punctuation stays separate.
-function lexicalMatches(text: string): RegExpMatchArray[] {
+export function lexicalMatches(text: string): RegExpMatchArray[] {
   return [...text.matchAll(/[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu)];
 }
 
