@@ -11,6 +11,7 @@ import { useAuth } from "./AuthProvider";
 import ProfileView from "./ProfileView";
 import AdminView from "./AdminView";
 import { Button } from "~/components/button";
+import { Tooltip, TooltipTrigger } from "~/components/tooltip";
 import { pauseOtherMedia } from "~/lib/mediaSession";
 import OutputsNavigation, { type OutputTarget } from "./components/OutputsNavigation";
 
@@ -483,13 +484,13 @@ const App: Component = () => {
           <Show when={detail()}>{song => <>
             <div class="mb-4 flex min-w-0 flex-wrap items-center gap-3">
               <h2 class="min-w-0 flex-1 break-words text-2xl font-bold [overflow-wrap:anywhere]">{jobLabel(song().summary)}</h2>
-              <Button type="button" variant="outline" title="Choose additional stems, lyrics, or variants while keeping existing results." onClick={() => {
+              <Tooltip text="Choose additional stems, lyrics, or variants while keeping existing results."><TooltipTrigger as={Button} type="button" variant="outline" onClick={() => {
                 setAugmentation(song().summary);
                 requestAnimationFrame(() => {
                   sourceTarget?.scrollIntoView({ block: "start", behavior: "instant" });
                   sourceTarget?.focus({ preventScroll: true });
                 });
-              }}>Add outputs</Button>
+              }}>Add outputs</TooltipTrigger></Tooltip>
             </div>
           </>}</Show>
           <Show when={isActive()}>

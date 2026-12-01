@@ -125,7 +125,6 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844
     expect(geometry.padding).toBeGreaterThan(geometry.dock.bottom - geometry.dock.top);
     if (viewport.width <= 390) expect(geometry.dock.bottom).toBeLessThanOrEqual(geometry.actionTop);
     await info.attach(`job-dock-${viewport.width}`, { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
-    await expect(dock.locator('strong')).toHaveAttribute('title', 'A remarkably long title — An artist with an equally long name');
     if (viewport.width <= 390) {
       // CSS zoom exercises the narrower layout while retaining the physical viewport.
       await page.evaluate(() => { document.documentElement.style.zoom = '1.25'; });

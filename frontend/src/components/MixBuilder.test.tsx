@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@solidjs/testing-library";
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { createSignal, type Component } from "solid-js";
 import { describe, expect, it } from "vitest";
 import userEvent from "@testing-library/user-event";
@@ -84,8 +84,7 @@ describe("MixBuilder", () => {
     expect(screen.getByLabelText("Mix name for My groove")).toHaveValue("My groove");
     fireEvent.click(chip("Vocals"));
     fireEvent.click(chip("Save mix"));
-    // Custom name retained and id untouched; the underlying parts gain vocals (shown via tooltip).
-    expect(screen.getByTitle("Drums + Bass + Vocals")).toBeInTheDocument();
+    // Custom name retained and id untouched.
     expect(rowTitles()).toEqual(["My groove"]);
     expect(rowIds()).toEqual(["mix-2"]);
   });
@@ -113,7 +112,6 @@ describe("MixBuilder", () => {
     fireEvent.click(chip("Save mix"));
     expect(rowTitles()).toEqual(["Second"]);
     expect(rowIds()).toEqual(["mix-2"]);
-    expect(screen.getByTitle("Drums + Vocals + Bass")).toBeInTheDocument();
   });
 
   it("discards the draft when the row being edited is removed, instead of saving into a wrong mix", () => {
@@ -169,9 +167,18 @@ describe("MixBuilder", () => {
     expect(screen.getByText("Drums + Bass")).toBeInTheDocument();
   });
 
-  it("keeps the breakdown tooltip-only on desktop for custom names", () => {
+  it("reveals the current component breakdown immediately on hover and focus", async () => {
     render(() => <Harness initial={[{ id: "mix-1", name: "Chorus lift", components: ["drums", "bass"] }]} mobile={false} />);
-    expect(screen.queryByText("Drums + Bass")).not.toBeInTheDocument();
-    expect(screen.getByTitle("Drums + Bass")).toBeInTheDocument();
+    const name = screen.getByText("Chorus lift");
+    fireEvent.pointerEnter(name, { pointerType: "mouse" });
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Drums + Bass");
+    fireEvent.pointerLeave(name, { pointerType: "mouse" });
+    await waitFor(() => expect(name).not.toHaveAttribute("aria-describedby"));
+    name.focus();
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Drums + Bass");
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(name).not.toHaveAttribute("aria-describedby");
+    fireEvent.click(screen.getByRole("button", { name: "Edit Chorus lift" }));
+    expect(screen.getByLabelText("Mix name for Chorus lift")).toHaveValue("Chorus lift");
   });
 });

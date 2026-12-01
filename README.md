@@ -1043,6 +1043,11 @@ are removed; diagnostic details remain in accessible labels and the selection
 panel. Tooltips render outside the scroll clipping area and dismiss on
 scroll/resize or Escape instead of leaving stale floating labels.
 
+Control and informational tooltips, including **Add outputs**, appear without a
+hover delay or fade-in and also open on keyboard focus where the target is
+focusable. Escape dismisses the help; activating a control still performs its
+normal action. Disabled karaoke options continue to show their reasons inline.
+
 **Pitch times and pitches use the output clock/key.** Detection runs once on
 the original, untransformed stem. A tempo of `125%` divides note and word times
 by `1.25`; a shift of `+1.25` adds exactly `1.25` to detected MIDI pitch and

@@ -2,6 +2,7 @@ import { createSignal, For, Show, type Component } from "solid-js";
 import type { StemComponent, StemMix } from "~/lib/stemMix";
 import { nextMixId, stemComponent, stemMixError, stemMixName, STEM_COMPONENTS } from "~/lib/stemMix";
 import { Button } from "~/components/button";
+import { Tooltip, TooltipTrigger } from "~/components/tooltip";
 
 interface MixBuilderProps {
   mixes: StemMix[];
@@ -163,12 +164,12 @@ const MixBuilder: Component<MixBuilderProps> = (props) => {
         <div class="mix-list">
           <For each={props.mixes}>{(mix) => (
             <div class="mix-item" data-testid="mix-item" data-mix-name={mix.name} data-mix-id={mix.id}>
-              <span class="mix-item-title" title={stemMixName(mix.components)}>
+              <Tooltip text={stemMixName(mix.components)}><TooltipTrigger as="span" tabIndex={0} class="mix-item-title">
                 {mix.name}
                 <Show when={props.mobile && mix.name !== stemMixName(mix.components)}>
                   <span class="mix-item-parts">{stemMixName(mix.components)}</span>
                 </Show>
-              </span>
+              </TooltipTrigger></Tooltip>
               <button type="button" aria-label={`Edit ${mix.name}`} onClick={() => edit(mix)}>Edit</button>
               <button type="button" class="remove" aria-label={`Remove ${mix.name}`} onClick={() => remove(mix)}>×</button>
             </div>

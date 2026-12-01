@@ -11,6 +11,7 @@ import { DEFAULT_TIMING_VOLUME, TimingAudio } from "~/lib/timingAudio";
 import { lexicalMatches } from "~/lib/karaoke";
 import { FULL_TIMING_LEVEL, TIMING_HINT_LABELS, timingSelection, timingPracticeLines, type TimingHintLevel } from "~/lib/timingPractice";
 import { Button } from "~/components/button";
+import { Tooltip, TooltipButton, TooltipTrigger } from "~/components/tooltip";
 import TimelineKaraoke, { LYRIC_FONT } from "./TimelineKaraoke";
 import PianoKeyboard from "./PianoKeyboard";
 import KaraokeFullscreen from "./KaraokeFullscreen";
@@ -973,7 +974,7 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
         <div class="pitch-transport" role="group" aria-label="Timeline playback">
           <div class="pitch-skip-controls">
           <Show when={!control.fullscreen}>
-            <Button type="button" variant="outline" aria-label="Lower reference pitch one semitone" title="Lower displayed reference pitch one semitone; backing audio is unchanged" disabled={referenceShift() <= shiftBounds().min} onClick={() => changeReferencePitch(-1)}>−1 ♫</Button>
+            <Tooltip text="Lower displayed reference pitch one semitone; backing audio is unchanged"><TooltipButton type="button" variant="outline" aria-label="Lower reference pitch one semitone" disabled={referenceShift() <= shiftBounds().min} onClick={() => changeReferencePitch(-1)}>−1 ♫</TooltipButton></Tooltip>
           </Show>
           <Show when={control.fullscreen && karaokeFullscreen() === "learning"}>
             <Button type="button" variant="outline" class="min-h-11" disabled={learningHint() === "full"} onClick={() => setLearningHint(HINT_LEVELS[HINT_LEVELS.indexOf(learningHint()) - 1])}>More hints</Button>
@@ -981,7 +982,7 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
           <Show when={control.fullscreen && karaokeFullscreen() === "timing"}>
             <Button type="button" variant="outline" class="min-h-11" disabled={timingLevel() === FULL_TIMING_LEVEL} onClick={() => changeTimingLevel((timingLevel() + 1) as TimingHintLevel)}>More hints</Button>
           </Show>
-          <Button type="button" variant="outline" aria-label="Back 5 seconds" title="Back 5 seconds" disabled={learningBlocked()} onClick={() => skipMedia(-5)}>−5 s</Button>
+          <Tooltip text="Back 5 seconds"><TooltipButton type="button" variant="outline" aria-label="Back 5 seconds" disabled={learningBlocked()} onClick={() => skipMedia(-5)}>−5 s</TooltipButton></Tooltip>
           <Button type="button" variant="outline" aria-label={nativePaused() ? "Play" : "Pause"} aria-busy={playbackLoading() || timingStarting()} disabled={!referenceUrl() || learningBlocked()} onClick={togglePlayback}>
             <Show when={playbackLoading() || timingStarting()} fallback={<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true">
               <Show when={nativePaused()} fallback={<><rect x="6" y="4" width="4" height="16" /><rect x="14" y="4" width="4" height="16" /></>}>
@@ -990,9 +991,9 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
             </svg>}><span class="pitch-loading-spinner" aria-hidden="true" /></Show>
           </Button>
           <span class="sr-only" role="status">{playbackLoading() || timingStarting() ? "Loading playback" : ""}</span>
-          <Button type="button" variant="outline" aria-label="Forward 5 seconds" title="Forward 5 seconds" disabled={learningBlocked()} onClick={() => skipMedia(5)}>+5 s</Button>
+          <Tooltip text="Forward 5 seconds"><TooltipButton type="button" variant="outline" aria-label="Forward 5 seconds" disabled={learningBlocked()} onClick={() => skipMedia(5)}>+5 s</TooltipButton></Tooltip>
           <Show when={!control.fullscreen}>
-            <Button type="button" variant="outline" aria-label="Raise reference pitch one semitone" title="Raise displayed reference pitch one semitone; backing audio is unchanged" disabled={referenceShift() >= shiftBounds().max} onClick={() => changeReferencePitch(1)}>+1 ♫</Button>
+            <Tooltip text="Raise displayed reference pitch one semitone; backing audio is unchanged"><TooltipButton type="button" variant="outline" aria-label="Raise reference pitch one semitone" disabled={referenceShift() >= shiftBounds().max} onClick={() => changeReferencePitch(1)}>+1 ♫</TooltipButton></Tooltip>
           </Show>
           <Show when={control.fullscreen && karaokeFullscreen() === "learning"}>
             <Button type="button" variant="outline" class="min-h-11" disabled={learningHint() === "hidden"} onClick={() => setLearningHint(HINT_LEVELS[HINT_LEVELS.indexOf(learningHint()) + 1])}>Less hints</Button>
@@ -1006,9 +1007,9 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
           </Show>
           <Show when={!control.fullscreen}>
             <div class="pitch-transpose-controls" role="group" aria-label="Reference pitch controls">
-              <Button type="button" variant="outline" aria-label="Lower reference pitch one octave" title="Lower displayed reference pitch one octave; backing audio is unchanged" disabled={referenceShift() - 12 < shiftBounds().min} onClick={() => changeReferencePitch(-12)}>−12 ♫</Button>
-              <Button type="button" variant="outline" aria-label="Raise reference pitch one octave" title="Raise displayed reference pitch one octave; backing audio is unchanged" disabled={referenceShift() + 12 > shiftBounds().max} onClick={() => changeReferencePitch(12)}>+12 ♫</Button>
-              <Button type="button" class="min-h-11" variant={octaveGuides() ? "secondary" : "outline"} aria-label="Octave guides" aria-pressed={octaveGuides()} title="Show reference guides one octave above and below" onClick={() => setOctaveGuides(value => !value)}>Octave guides</Button>
+              <Tooltip text="Lower displayed reference pitch one octave; backing audio is unchanged"><TooltipButton type="button" variant="outline" aria-label="Lower reference pitch one octave" disabled={referenceShift() - 12 < shiftBounds().min} onClick={() => changeReferencePitch(-12)}>−12 ♫</TooltipButton></Tooltip>
+              <Tooltip text="Raise displayed reference pitch one octave; backing audio is unchanged"><TooltipButton type="button" variant="outline" aria-label="Raise reference pitch one octave" disabled={referenceShift() + 12 > shiftBounds().max} onClick={() => changeReferencePitch(12)}>+12 ♫</TooltipButton></Tooltip>
+              <Tooltip text="Show reference guides one octave above and below"><TooltipTrigger as={Button} type="button" class="min-h-11" variant={octaveGuides() ? "secondary" : "outline"} aria-label="Octave guides" aria-pressed={octaveGuides()} onClick={() => setOctaveGuides(value => !value)}>Octave guides</TooltipTrigger></Tooltip>
               <output class="pitch-transpose-value" aria-live="polite">Reference pitch: {referenceShift() > 0 ? "+" : ""}{referenceShift()} semitones</output>
             </div>
             <p class="pitch-transpose-help">Reference display only; backing audio and downloads are unchanged.</p>

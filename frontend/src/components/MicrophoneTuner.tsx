@@ -1,5 +1,6 @@
-import { createSignal, For, onCleanup, onMount, Show, type Component } from "solid-js";
+import { createEffect, createSignal, For, onCleanup, onMount, Show, type Component } from "solid-js";
 import { Button } from "~/components/button";
+import { Tooltip, TooltipTrigger } from "~/components/tooltip";
 import { createMicrophonePitchDetector, MICROPHONE_WINDOW_SIZE, type MicrophonePitch } from "~/lib/microphonePitch";
 import { noteName } from "~/lib/pitchNotes";
 
@@ -13,6 +14,12 @@ const MicrophoneTuner: Component<{ onSample?: (pitch: MicrophonePitch | null, li
   const [selectedDevice, setSelectedDevice] = createSignal("");
   const [devices, setDevices] = createSignal<MediaDeviceInfo[]>([]);
   const [deviceNamesAvailable, setDeviceNamesAvailable] = createSignal(false);
+  let devicePicker: HTMLSelectElement | undefined;
+  createEffect(() => {
+    const selected = selectedDevice();
+    devices();
+    queueMicrotask(() => { if (devicePicker?.isConnected) devicePicker.value = selected; });
+  });
   let deviceListGeneration = 0;
   let disposed = false;
   let generation = 0;
@@ -161,13 +168,13 @@ const MicrophoneTuner: Component<{ onSample?: (pitch: MicrophonePitch | null, li
     </Button>
     <label class="mic-tuner-device">
       <span class="sr-only">Microphone input</span>
-      <select aria-label="Microphone input" title={deviceNamesAvailable() ? undefined : "Microphone names become available after permission is granted."} value={selectedDevice()} onChange={event => selectDevice(event.currentTarget.value)}>
+      <Tooltip text="Microphone names become available after permission is granted." disabled={deviceNamesAvailable()}><TooltipTrigger as="select" ref={devicePicker} aria-label="Microphone input" value={selectedDevice()} onChange={(event: Event & { currentTarget: HTMLSelectElement }) => selectDevice(event.currentTarget.value)}>
         <option value="" selected={!selectedDevice()}>System default</option>
         <Show when={selectedDevice() && !devices().some(device => device.deviceId === selectedDevice())}>
           <option value={selectedDevice()} selected>Selected microphone unavailable</option>
         </Show>
         <For each={devices()}>{(device, index) => <option value={device.deviceId} selected={selectedDevice() === device.deviceId}>{device.label || `Microphone ${index() + 1}`}</option>}</For>
-      </select>
+      </TooltipTrigger></Tooltip>
     </label>
     <div class="mic-tuner-display">
       <div class="mic-tuner-reading">

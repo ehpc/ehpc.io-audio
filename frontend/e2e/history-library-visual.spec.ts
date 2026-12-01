@@ -162,11 +162,31 @@ with db._session() as connection:
       const header = heading.locator('..');
       const add = header.getByRole('button', { name: 'Add outputs', exact: true });
       await expect(add).toBeVisible();
-      await expect(add).toHaveAttribute('title', /existing results/);
       expect(await header.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await header.screenshot({ path: info.outputPath(`history-default-heading-${viewport.width}.png`), animations: 'disabled' });
       await expect.soft(header).toHaveScreenshot(`history-default-heading-${viewport.width}.png`);
+      await add.focus();
+      await expect(page.getByRole('tooltip')).toContainText('keeping existing results');
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('tooltip')).toHaveCount(0);
+      if (viewport.width >= 1000) {
+        await add.blur();
+        await add.hover();
+        const immediate = await add.evaluate(button => {
+          const { promise, resolve } = Promise.withResolvers<boolean>();
+          requestAnimationFrame(() => {
+            const tooltip = document.getElementById(button.getAttribute('aria-describedby') ?? '');
+            resolve(tooltip instanceof HTMLElement && tooltip.textContent?.includes('keeping existing results') === true && tooltip.offsetWidth > 0 && tooltip.offsetHeight > 0 && getComputedStyle(tooltip).visibility === 'visible' && getComputedStyle(tooltip).opacity === '1');
+          });
+          return promise;
+        });
+        expect(immediate).toBe(true);
+        const bounds = await page.getByRole('tooltip').boundingBox();
+        expect(bounds).not.toBeNull();
+        expect(bounds!.x).toBeGreaterThanOrEqual(0);
+        expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(viewport.width);
+      }
       if (viewport.width < 1000) await page.getByRole('button', { name: 'Library', exact: true }).click();
       const history = page.getByRole('region', { name: 'History', exact: true });
       await expect(history.getByRole('button', { name: title, exact: true })).toHaveAttribute('aria-current', 'true');

@@ -73,8 +73,7 @@ it("masks both fullscreen lines and punctuation without leaking lyrics or pitch 
   setHint("hidden");
   for (const line of [current, next]) {
     expect(line.textContent).toMatch(/^[•\s]+$/u);
-    expect(line.querySelector("[title*=\"don't\"], [aria-label*=\"don't\"]")).toBeNull();
-    for (const estimated of line.querySelectorAll('[data-timing="estimated"]')) expect(estimated).toHaveAttribute("title", "Estimated word timing");
+    expect(line.querySelector("[aria-label*=\"don't\"]")).toBeNull();
   }
   expect(current.querySelector('[aria-current="true"]')).toBeInTheDocument();
   setPosition(7.5);
@@ -227,7 +226,14 @@ describe("karaoke provenance and output clock", () => {
     const [position, setPosition] = createSignal(1);
     render(() => <TimelineKaraoke job={source} position={position()} />);
     expect(screen.getByRole("group", { name: "Current lyrics" })).toHaveTextContent("Go, go—don't stop!");
-    expect(screen.getByRole("region", { name: "Current karaoke line" }).querySelector("[aria-current]")).toHaveAttribute("title", "Estimated word timing");
+    const cue = screen.getByText("Synced line cues");
+    cue.focus();
+    expect(screen.getByRole("tooltip")).toHaveTextContent("word timings are independently estimated");
+    fireEvent.keyDown(document, { key: "Escape" });
+    const estimated = screen.getByRole("region", { name: "Current karaoke line" }).querySelector<HTMLElement>("[aria-current]")!;
+    expect(estimated.tabIndex).toBe(-1);
+    fireEvent.pointerEnter(estimated, { pointerType: "mouse" });
+    expect(document.getElementById(estimated.getAttribute("aria-describedby")!)).toHaveTextContent("Estimated word timing");
     fireEvent.click(screen.getByText("Unscheduled lyrics (1)"));
     expect(screen.getByText("Unknown refrain")).toBeVisible();
     setPosition(4.5);
@@ -364,7 +370,6 @@ describe("TimelineKaraoke reactive reader", () => {
     setPosition(4.5);
     expect(region.querySelector("[aria-current]")).toHaveTextContent(/^go$/);
     expect([...screen.getByRole("group", { name: "Current lyrics" }).querySelectorAll('[data-state="untimed"]')].map(word => word.textContent)).toEqual(["Go"]);
-    expect(within(screen.getByRole("group", { name: "Current lyrics" })).getByText("stop")).toHaveAttribute("title", "Estimated word timing");
     setPosition(5.5);
     expect(region.querySelector("[aria-current]")).toBeNull();
     expect(screen.getByRole("group", { name: "Current lyrics" }).querySelector('[data-state="complete"]')).toHaveTextContent(/^go$/);
@@ -434,7 +439,6 @@ describe("TimelineKaraoke reactive reader", () => {
     setPosition(8.75);
     expect(screen.getByRole("group", { name: "Current lyrics" })).toHaveTextContent(text);
     expect(region.querySelector("[aria-current]")).toHaveTextContent("after");
-    expect(region.querySelector("[aria-current]")).toHaveAttribute("title", "Estimated word timing");
     expect(within(screen.getByRole("group", { name: "Current lyrics" })).getByText("Before")).toHaveAttribute("data-timing", "estimated");
     setPosition(kind === "canonical" ? 9.5 : 9);
     expect(screen.getByRole("group", { name: "Current lyrics" })).toHaveTextContent("Next");

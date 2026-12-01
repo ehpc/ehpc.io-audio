@@ -1,6 +1,7 @@
 import { onCleanup, onMount, Show, type Component } from "solid-js";
 import { jobLabel, type JobDTO } from "~/api";
 import JobSteps, { phaseLabels } from "./JobSteps";
+import { Tooltip, TooltipTrigger } from "~/components/tooltip";
 
 const JobStatusDock: Component<{ job: JobDTO; onView: () => void }> = (props) => {
   let dock: HTMLDivElement | undefined;
@@ -24,7 +25,7 @@ const JobStatusDock: Component<{ job: JobDTO; onView: () => void }> = (props) =>
         <span class="job-dock-spinner" aria-hidden="true" />
       </Show>
       <div class="job-dock-copy">
-        <strong title={jobLabel(props.job)}>{jobLabel(props.job)}</strong>
+        <Tooltip text={jobLabel(props.job)}><TooltipTrigger as="strong">{jobLabel(props.job)}</TooltipTrigger></Tooltip>
         <span>{props.job.status === "queued" ? "Queued · Waiting to start" : props.job.status === "running" ? (props.job.progress.current ? phaseLabels[props.job.progress.current] : "Processing audio") : props.job.status === "done" ? "Complete" : "Failed"}</span>
         <Show when={props.job.status !== "failed"} fallback={<div class="job-steps-placeholder" aria-hidden="true" />}><JobSteps job={props.job} compact /></Show>
       </div>

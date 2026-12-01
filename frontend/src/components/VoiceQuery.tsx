@@ -1,5 +1,6 @@
 import { createEffect, createSignal, onCleanup, Show, type Component } from "solid-js";
 import { Button } from "~/components/button";
+import { Tooltip, TooltipTrigger } from "~/components/tooltip";
 
 // Web Speech is not included in TypeScript's DOM declarations. Keep the
 // surface limited to dictation; audio never enters our upload/processing API.
@@ -88,14 +89,14 @@ const VoiceQuery: Component<{
     }
   };
   return <Show when={Recognition}>
-    <Button type="button" variant="outline" class="song-mic" aria-label={listening() ? "Stop voice input" : "Start voice input"}
-      aria-pressed={listening()} onClick={toggle} title={listening() ? "Stop listening" : "Dictate a song search"}>
+    <Tooltip text={listening() ? "Stop listening" : "Dictate a song search"}><TooltipTrigger as={Button} type="button" variant="outline" class="song-mic" aria-label={listening() ? "Stop voice input" : "Start voice input"}
+      aria-pressed={listening()} onClick={toggle}>
       <Show when={listening()} fallback={
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
           <rect x="9" y="2" width="6" height="12" rx="3" /><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8" />
         </svg>
       }><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" /></svg></Show>
-    </Button>
+    </TooltipTrigger></Tooltip>
     <Show when={listening()}><p class="song-voice-status" role="status">Listening… Speak your song, then select Search.</p></Show>
     <Show when={error()}><p class="song-voice-status text-destructive" role="alert">{error()}</p></Show>
   </Show>;

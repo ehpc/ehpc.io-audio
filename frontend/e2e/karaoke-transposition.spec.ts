@@ -136,9 +136,11 @@ for (const viewport of [
       const raise = controls.getByRole('button', { name: 'Raise reference pitch one semitone', exact: true });
       const lowerOctave = controls.getByRole('button', { name: 'Lower reference pitch one octave', exact: true });
       const raiseOctave = controls.getByRole('button', { name: 'Raise reference pitch one octave', exact: true });
+      const initialRaiseOctave = await raiseOctave.elementHandle();
+      const initialRaiseBounds = (await raiseOctave.boundingBox())!;
       const back = controls.getByRole('button', { name: 'Back 5 seconds', exact: true });
       const forward = controls.getByRole('button', { name: 'Forward 5 seconds', exact: true });
-      const sequence = await controls.locator('.pitch-skip-controls > button').evaluateAll(buttons => buttons.map(button => (button as HTMLButtonElement).getAttribute('aria-label')));
+      const sequence = await controls.locator('.pitch-skip-controls button').evaluateAll(buttons => buttons.map(button => (button as HTMLButtonElement).getAttribute('aria-label')));
       expect(sequence).toEqual(['Lower reference pitch one semitone', 'Back 5 seconds', 'Play', 'Forward 5 seconds', 'Raise reference pitch one semitone']);
       if (viewport.width > 700) {
         const boxes = await Promise.all([lower, back, controls.getByRole('button', { name: 'Play', exact: true }), forward, raise]
@@ -282,6 +284,46 @@ for (const viewport of [
       await raise.click();
       await expect(status).toHaveText('Reference pitch: +13 semitones');
       await expect(raiseOctave).toBeDisabled();
+      expect(await raiseOctave.evaluate((element, original) => element === original, initialRaiseOctave)).toBe(true);
+      if (viewport.width > 700) {
+        await page.mouse.move(0, 0);
+        await raise.blur();
+        await raiseOctave.scrollIntoViewIfNeeded();
+        await page.evaluate(() => {
+          const { promise, resolve } = Promise.withResolvers<void>();
+          let previous = `${scrollX},${scrollY}`, stable = 0;
+          const frame = () => {
+            const current = `${scrollX},${scrollY}`;
+            stable = current === previous ? stable + 1 : 0;
+            previous = current;
+            if (stable === 2) resolve();
+            else requestAnimationFrame(frame);
+          };
+          requestAnimationFrame(frame);
+          return promise;
+        });
+        const box = (await raiseOctave.boundingBox())!;
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        const immediate = await raiseOctave.evaluate(trigger => {
+          const { promise, resolve } = Promise.withResolvers<boolean>();
+          requestAnimationFrame(() => {
+            const tip = document.getElementById(trigger.getAttribute('aria-describedby') ?? '');
+            const rect = tip?.getBoundingClientRect();
+            resolve(Boolean(tip?.textContent?.includes('backing audio is unchanged') && rect && rect.width > 0 && rect.height > 0 && getComputedStyle(tip).visibility === 'visible' && getComputedStyle(tip).opacity === '1'));
+          });
+          return promise;
+        });
+        expect(immediate).toBe(true);
+        const tip = page.getByRole('tooltip');
+        await expect(tip).toContainText('backing audio is unchanged');
+        expect({ width: box.width, height: box.height }).toEqual({ width: initialRaiseBounds.width, height: initialRaiseBounds.height });
+        await page.screenshot({ path: info.outputPath('disabled-tooltip-1440.png') });
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+        await expect(status).toHaveText('Reference pitch: +13 semitones');
+        await page.mouse.move(0, 0);
+        await expect(tip).toHaveCount(0);
+        await expect(raiseOctave).toBeDisabled();
+      }
       await lower.click();
       await expect(status).toHaveText('Reference pitch: +12 semitones');
 
@@ -304,6 +346,28 @@ for (const viewport of [
       await expect(dialog.getByRole('button', { name: 'Raise reference pitch one semitone', exact: true })).toHaveCount(0);
       await expect(dialog.getByRole('group', { name: 'Reference pitch controls' })).toHaveCount(0);
       await expect(dialog.locator('.timeline-karaoke-pitches, .timeline-karaoke-line-pitches')).toHaveCount(0);
+      if (viewport.width > 700) {
+        const back = dialog.getByRole('button', { name: 'Back 5 seconds', exact: true });
+        await back.hover();
+        const immediate = await back.evaluate(button => {
+          const { promise, resolve } = Promise.withResolvers<boolean>();
+          requestAnimationFrame(() => {
+            const tip = document.getElementById(button.getAttribute('aria-describedby') ?? '');
+            const rect = tip?.getBoundingClientRect();
+            resolve(Boolean(tip?.textContent === 'Back 5 seconds' && rect && rect.width > 0 && rect.height > 0 && getComputedStyle(tip).visibility === 'visible' && getComputedStyle(tip).opacity === '1'));
+          });
+          return promise;
+        });
+        expect(immediate).toBe(true);
+        const tip = page.getByRole('tooltip');
+        await expect(tip).toHaveText('Back 5 seconds');
+        const hit = await tip.evaluate(element => {
+          const rect = element.getBoundingClientRect();
+          return document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2) === element;
+        });
+        expect(hit).toBe(true);
+        await page.screenshot({ path: info.outputPath('fullscreen-tooltip-1440.png') });
+      }
       await dialog.getByRole('button', { name: 'Exit karaoke fullscreen', exact: true }).click();
       await expect(status).toHaveText('Reference pitch: +12 semitones');
       await expect(note).toHaveAttribute('data-note', 'F5');

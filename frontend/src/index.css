@@ -417,7 +417,9 @@ html:has(.job-dock), html:has(.outputs-navigation:not([hidden])) { scroll-paddin
 .pitch-word-selected { background: hsl(var(--accent)); border-color: hsl(var(--primary)); }
 .pitch-word-unlinked { border-style: dashed; color: hsl(var(--muted-foreground)); }
 .pitch-selection { min-height: 44px; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
-.pitch-tooltip { position: fixed; z-index: 50; max-width: min(300px, calc(100vw - 16px)); padding: 6px 10px; border: 1px solid hsl(var(--border)); border-radius: 6px; background: hsl(var(--card)); color: hsl(var(--card-foreground)); box-shadow: 0 2px 8px #0003; font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; pointer-events: none; }
+.pitch-tooltip, .control-tooltip { max-width: min(300px, calc(100vw - 16px)); padding: 6px 10px; border: 1px solid hsl(var(--border)); border-radius: 6px; background: hsl(var(--card)); color: hsl(var(--card-foreground)); box-shadow: 0 2px 8px #0003; font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
+.pitch-tooltip { position: fixed; z-index: 50; pointer-events: none; }
+.control-tooltip { z-index: 1100; }
 .pitch-tooltip-note { font-family: ui-monospace, monospace; font-weight: 700; }
 .pitch-footer { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding-top: 12px; border-top: 1px solid hsl(var(--border)); }
 .pitch-footer audio { display: block; }

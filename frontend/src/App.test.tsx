@@ -136,8 +136,23 @@ it("places the selected song title before its Add outputs action, including unti
   const heading = await screen.findByRole("heading", { name: "voice.wav", level: 2 });
   const action = screen.getByRole("button", { name: "Add outputs", exact: true });
   expect(heading.compareDocumentPosition(action) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(action).toHaveAttribute("title", expect.stringContaining("existing results"));
   expect(screen.getAllByRole("heading", { name: "voice.wav", level: 2 })).toHaveLength(1);
+});
+
+it("shows Add outputs help immediately on hover and keyboard focus without blocking its action", async () => {
+  render(() => <App />);
+  const action = await screen.findByRole("button", { name: "Add outputs", exact: true });
+  fireEvent.pointerEnter(action, { pointerType: "mouse" });
+  expect(screen.getByRole("tooltip")).toHaveTextContent("keeping existing results");
+  expect(action).toHaveAttribute("aria-describedby", screen.getByRole("tooltip").id);
+  fireEvent.pointerLeave(action, { pointerType: "mouse" });
+  await waitFor(() => expect(action).not.toHaveAttribute("aria-describedby"));
+  action.focus();
+  expect(screen.getByRole("tooltip")).toHaveTextContent("keeping existing results");
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(action).not.toHaveAttribute("aria-describedby");
+  fireEvent.click(action);
+  expect(screen.getByText(/Adding outputs to/)).toBeVisible();
 });
 
 it("leaves the workspace empty when history is empty", async () => {

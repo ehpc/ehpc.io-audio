@@ -10,6 +10,7 @@ import {
   type SongRegeneration,
 } from "./api";
 import { Button } from "~/components/button";
+import { Tooltip, TooltipTrigger } from "~/components/tooltip";
 import { Card, CardContent } from "~/components/card";
 
 type Target = { ids: string[]; label: string } | { all: true; label: string };
@@ -195,7 +196,7 @@ const AdminCacheView: Component = () => {
               <label class="flex min-w-0 flex-1 cursor-pointer items-center gap-3">
                 <input type="checkbox" class="h-5 w-5 shrink-0 accent-primary" checked={selected().includes(song.id)} disabled={regenerationBlocked()}
                   onChange={(event) => setSelected(current => event.currentTarget.checked ? [...current, song.id] : current.filter(id => id !== song.id))} />
-                <span class="min-w-0 break-words"><span class="flex flex-wrap items-center gap-2 font-medium"><span>{song.title ?? "Untitled audio"}</span><Show when={song.deleted === true}><span title="No longer in any user library" class="rounded bg-muted px-2 py-0.5 text-xs font-semibold text-muted-foreground">Deleted</span></Show></span><span class="block text-sm text-muted-foreground">{song.artist ?? "Unknown artist"} · {bytes(song.bytes)}</span></span>
+                <span class="min-w-0 break-words"><span class="flex flex-wrap items-center gap-2 font-medium"><span>{song.title ?? "Untitled audio"}</span><Show when={song.deleted === true}><Tooltip text="No longer in any user library"><TooltipTrigger as="span" class="rounded bg-muted px-2 py-0.5 text-xs font-semibold text-muted-foreground">Deleted</TooltipTrigger></Tooltip></Show></span><span class="block text-sm text-muted-foreground">{song.artist ?? "Unknown artist"} · {bytes(song.bytes)}</span></span>
               </label>
               <div class="flex flex-wrap gap-2">
                 <Button type="button" variant="outline" size="sm" class="min-h-11" disabled={regenerationBlocked() || !song.regenerable || song.matched_jobs === 0} onClick={() => openRegeneration([song])} aria-label={`Regenerate ${song.title ?? "Untitled audio"}`}>Regenerate</Button>

@@ -2,6 +2,7 @@ import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount }
 import type { JobDTO, LearningHint, LyricPitchTrackDTO, PitchNoteDTO } from "~/api";
 import { currentKaraokeLine, karaokeLines, karaokeWordState, type KaraokeLine, type KaraokePart, type KaraokeWord } from "~/lib/karaoke";
 import { Button } from "~/components/button";
+import { Tooltip, TooltipTrigger } from "~/components/tooltip";
 import { studyHint, studyParts } from "~/lib/learning";
 
 // Percent of the normal reader size; shared by inline and fullscreen views.
@@ -202,16 +203,16 @@ export default function TimelineKaraoke(props: TimelineKaraokeProps) {
       </Show>
       <Show when={props.onLearning}>
         <Button type="button" variant="outline" class="min-h-11" disabled={Boolean(props.learningUnavailableReason)}
-          title={props.learningUnavailableReason} onClick={event => props.onLearning?.(event.currentTarget)}>Lyrics learning mode</Button>
+          onClick={event => props.onLearning?.(event.currentTarget)}>Lyrics learning mode</Button>
         <Show when={props.learningUnavailableReason}><span class="text-xs text-muted-foreground">{props.learningUnavailableReason}</span></Show>
       </Show>
       <Show when={props.onTiming}>
         <Button type="button" variant="outline" class="min-h-11" disabled={Boolean(props.timingUnavailableReason)}
-          title={props.timingUnavailableReason} onClick={event => props.onTiming?.(event.currentTarget)}>Learn timings</Button>
+          onClick={event => props.onTiming?.(event.currentTarget)}>Learn timings</Button>
         <Show when={props.timingUnavailableReason}><span class="text-xs text-muted-foreground">{props.timingUnavailableReason}</span></Show>
       </Show>
       <Show when={!props.fit && lines().some(line => line.onsetSource === "provider-synced")}>
-        <span title="Line cues are provider-synced; word timings are independently estimated.">Synced line cues</span>
+        <Tooltip text="Line cues are provider-synced; word timings are independently estimated."><TooltipTrigger as="span" tabIndex={0}>Synced line cues</TooltipTrigger></Tooltip>
       </Show>
       <Show when={!props.fit && unscheduled().length > 0}>
         <details>
@@ -261,13 +262,12 @@ export default function TimelineKaraoke(props: TimelineKaraokeProps) {
                   <span class="timeline-karaoke-pitches" role="group" tabIndex={0}
                     aria-label={`${association?.origin === "interpolated" ? "Estimated pitches" : "Pitches"} for ${part.word.text}: ${labels()!.join(" ")}`}>{association?.origin === "interpolated" ? "~" : ""}{labels()!.join(" ")}</span>
                 </Show>
-                <span class="timeline-karaoke-lyric"><span class="timeline-karaoke-word"
+                <span class="timeline-karaoke-lyric"><Tooltip text="Estimated word timing" disabled={part.word.timingOrigin !== "estimated"}><TooltipTrigger as="span" class="timeline-karaoke-word"
                   data-state={state().state}
                   data-timing={part.word.timingOrigin}
-                  title={part.word.timingOrigin === "estimated" ? "Estimated word timing" : undefined}
                   aria-current={line === current() && state().state === "active" ? "true" : undefined}
                   style={{ "--karaoke-progress": `${state().progress * 100}%` }}
-                >{hintText(part.word.text, props.learningHint)}</span>{hintText(part.suffix, props.learningHint)}</span>
+                >{hintText(part.word.text, props.learningHint)}</TooltipTrigger></Tooltip>{hintText(part.suffix, props.learningHint)}</span>
               </span>;
             }}</For>
           </p>
