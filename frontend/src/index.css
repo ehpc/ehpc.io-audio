@@ -408,6 +408,11 @@ html:has(.job-dock), html:has(.outputs-navigation:not([hidden])) { scroll-paddin
 .pitch-lines-with-words { bottom: 64px; }
 .pitch-line { background: hsl(var(--muted)); }
 .pitch-word-label { position: sticky; left: 0; display: flex; flex-direction: column; justify-content: center; padding: 4px; width: 54px; height: 64px; background: hsl(var(--muted)); z-index: 5; font-size: 11px; }
+.pitch-background-controls { position: relative; }
+.pitch-loading-overlay { position: absolute; right: 0; top: 0; z-index: 6; display: flex; align-items: center; gap: 6px; padding: 4px 8px; border: 1px solid hsl(var(--border)); border-radius: 4px; background: hsl(var(--card)); font-size: 12px; pointer-events: none; }
+.pitch-loading-spinner { display: inline-block; flex: none; width: 20px; height: 20px; border: 2px solid hsl(var(--muted-foreground)); border-top-color: hsl(var(--primary)); border-radius: 50%; animation: job-dock-spin 1s linear infinite; }
+.pitch-transport .pitch-loading-spinner { width: 24px; height: 24px; }
+@media (prefers-reduced-motion: reduce) { .pitch-loading-spinner { animation: none; } }
 .pitch-word, .pitch-line { position: absolute; top: 6px; min-height: 44px; padding: 4px 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; border: 1px solid hsl(var(--border)); border-radius: 4px; font-size: 13px; }
 .pitch-word-selected { background: hsl(var(--accent)); border-color: hsl(var(--primary)); }
 .pitch-word-unlinked { border-style: dashed; color: hsl(var(--muted-foreground)); }

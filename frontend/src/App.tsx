@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, onCleanup, onMount, Show, type Component } from "solid-js";
 import * as Dialog from "@kobalte/core/dialog";
 import type { JobDTO, LibrarySort, SongDetail, SongSummary } from "./api";
-import { getCurrentSong, getJob, getSong, listSongs, recordSongOpen, retryJob, subscribeToJob } from "./api";
+import { getCurrentSong, getJob, getSong, jobLabel, listSongs, recordSongOpen, retryJob, subscribeToJob } from "./api";
 import SubmitForm from "./components/SubmitForm";
 import QueueStatus from "./components/QueueStatus";
 import JobStatusDock from "./components/JobStatusDock";
@@ -13,6 +13,12 @@ import AdminView from "./AdminView";
 import { Button } from "~/components/button";
 import { pauseOtherMedia } from "~/lib/mediaSession";
 import OutputsNavigation, { type OutputTarget } from "./components/OutputsNavigation";
+
+interface SongSelectionOptions {
+  scroll?: boolean;
+  acknowledge?: boolean;
+  userSelection?: boolean;
+}
 
 const App: Component = () => {
   const [job, setJob] = createSignal<JobDTO | null>(null);
@@ -116,17 +122,20 @@ const App: Component = () => {
     });
   });
 
-  const refreshHistory = async () => {
+  const refreshHistory = async (initial = false, generation = selectionGeneration) => {
     const revision = ++historyRevision;
     const selected = selectedId();
-    const selection = selectionGeneration;
     try {
       const songs = await listSongs(librarySort());
       if (revision !== historyRevision) return;
-      setHistory(songs.filter(song => !deletedSongIds.has(song.id)).map(song => ({
+      const visible = songs.filter(song => !deletedSongIds.has(song.id)).map(song => ({
         ...song, open_count: Math.max(song.open_count, acknowledgedCounts.get(song.id) ?? 0),
-      })));
-      if (selected !== null && selection === selectionGeneration && selectedId() === selected &&
+      }));
+      setHistory(visible);
+      if (initial && generation === selectionGeneration && selectedId() === null && visible.length > 0) {
+        selectSong(orderedHistory()[0], { acknowledge: false, userSelection: false });
+      }
+      if (selected !== null && selectedId() === selected &&
         detail()?.summary.id === selected && !songs.some(song => song.id === selected)) {
         void refreshSelectedSong(selected);
       }
@@ -267,12 +276,12 @@ const App: Component = () => {
     });
   });
 
-  const selectSong = (song: SongSummary, scroll = false, acknowledge = true) => {
+  const selectSong = (song: SongSummary, options: SongSelectionOptions = {}) => {
     const tracked = trackedJob();
-    const acknowledgedWorkId = !acknowledge ? null : tracked?.status === "done" && trackedSongId === song.id
+    const acknowledgedWorkId = options.acknowledge === false ? null : tracked?.status === "done" && trackedSongId === song.id
       ? tracked.id : !tracked && restoringSongId === song.id && song.status === "done" ? song.latest_work_id : null;
     setResultsRefreshToken(value => value + 1);
-    selectionGeneration++;
+    if (options.userSelection !== false) selectionGeneration++;
     selectedWorkId = song.latest_work_id;
     if (selectedId() !== song.id) {
       selectedRevision++;
@@ -283,7 +292,7 @@ const App: Component = () => {
     setAugmentation(null);
     setSubmissionNotice("");
     setHistoryScrollRequest(null);
-    void refreshSelectedSong(song.id, scroll ? ++historyScrollToken : undefined, true, acknowledgedWorkId);
+    void refreshSelectedSong(song.id, options.scroll ? ++historyScrollToken : undefined, true, acknowledgedWorkId);
     for (const workId of song.active_work_ids) watchWork(workId, song.id);
   };
   const viewTrackedJob = () => {
@@ -303,24 +312,24 @@ const App: Component = () => {
     if (song) open(song);
     else void getSong(songId).then(result => open(result.summary)).catch(() => setSelectedJobRefreshError("Could not open the tracked song."));
   };
-  onMount(async () => {
-    const revision = selectedRevision;
-    try {
-      const current = await getCurrentSong();
-      if (current && revision === selectedRevision && selectedId() === null) {
+  onMount(() => {
+    const generation = selectionGeneration;
+    void refreshHistory(true, generation);
+    void (async () => {
+      try {
+        const current = await getCurrentSong();
+        if (!current) return;
         restoringSongId = current.id;
-        selectSong(current, false, false);
-        const work = await getJob(current.latest_work_id);
-        const latest = workSnapshots.get(work.id) ?? work;
+        const latest = workSnapshots.get(current.latest_work_id) ?? await getJob(current.latest_work_id);
         if (openedDuringRestore === latest.id && latest.status === "done") rememberDismissedJob(latest.id);
         restoringSongId = null;
         if (!trackedJob() && !(latest.status === "done" && (openedDuringRestore === latest.id || isDismissedJob(latest.id)))) {
           setTrackedJob(latest);
           trackedSongId = current.id;
+          if (latest.status === "queued" || latest.status === "running") watchWork(latest.id, current.id);
         }
-      }
-    } catch { restoringSongId = null; /* A failed initial load leaves the workspace empty. */ }
-    void refreshHistory();
+      } catch { restoringSongId = null; /* Retain the independently loaded history selection. */ }
+    })();
   });
   const onSubmitted = (newJob: JobDTO | null, songId: number, token?: number, targetSongId?: number) => {
     const select = token === undefined || token === selectionGeneration;
@@ -364,7 +373,7 @@ const App: Component = () => {
       setHistory(items => items.map(item => item.id === id ? { ...item, open_count: Math.max(item.open_count, open_count) } : item));
       void refreshHistory();
     }).catch(() => {});
-    selectSong(selected, true);
+    selectSong(selected, { scroll: true });
     if (libraryOpen()) { selectedFromLibrary = true; setLibraryOpen(false); }
   };
   const onReset = () => {
@@ -471,13 +480,18 @@ const App: Component = () => {
 
       <Show when={selectedId() !== null}>
         <div class="processing-results" ref={progressTarget} tabIndex={-1}>
-          <Show when={detail()}>{song => <Button type="button" variant="outline" onClick={() => {
-            setAugmentation(song().summary);
-            requestAnimationFrame(() => {
-              sourceTarget?.scrollIntoView({ block: "start", behavior: "instant" });
-              sourceTarget?.focus({ preventScroll: true });
-            });
-          }}>Add outputs</Button>}</Show>
+          <Show when={detail()}>{song => <>
+            <div class="mb-4 flex min-w-0 flex-wrap items-center gap-3">
+              <h2 class="min-w-0 flex-1 break-words text-2xl font-bold [overflow-wrap:anywhere]">{jobLabel(song().summary)}</h2>
+              <Button type="button" variant="outline" title="Choose additional stems, lyrics, or variants while keeping existing results." onClick={() => {
+                setAugmentation(song().summary);
+                requestAnimationFrame(() => {
+                  sourceTarget?.scrollIntoView({ block: "start", behavior: "instant" });
+                  sourceTarget?.focus({ preventScroll: true });
+                });
+              }}>Add outputs</Button>
+            </div>
+          </>}</Show>
           <Show when={isActive()}>
             <QueueStatus job={job()!} />
           </Show>

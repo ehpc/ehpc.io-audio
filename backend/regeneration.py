@@ -17,6 +17,7 @@ class CacheSong(cache_catalog.CacheSong):
     regenerable: bool
     matched_jobs: int
     unavailable_reason: str | None
+    deleted: bool | None
 
 
 class AdminCacheSnapshot(TypedDict):
@@ -117,7 +118,9 @@ def _discover(digests: dict[str, str]) -> tuple[dict[str, list[db.SourceJob]], i
 
 def candidates(snapshot: cache_catalog.CacheSnapshot, busy: bool) -> AdminCacheSnapshot:
     visible = {song["id"] for song in snapshot["songs"]}
-    matches, unavailable = _discover(cache_catalog.song_digests(visible))
+    visible_digests = cache_catalog.song_digests(visible)
+    active_digests = db.active_library_source_digests()
+    matches, unavailable = _discover(visible_digests)
     return {
         **snapshot,
         "busy": busy,
@@ -125,6 +128,13 @@ def candidates(snapshot: cache_catalog.CacheSnapshot, busy: bool) -> AdminCacheS
         "songs": [
             {
                 **song,
+                "deleted": (
+                    False
+                    if visible_digests[song["id"]] in active_digests["digests"]
+                    else None
+                    if active_digests["unresolved"]
+                    else True
+                ),
                 "regenerable": bool(matches[song["id"]]),
                 "matched_jobs": len(matches[song["id"]]),
                 "unavailable_reason": None

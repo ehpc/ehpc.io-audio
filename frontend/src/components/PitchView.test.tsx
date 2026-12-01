@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { createSignal } from "solid-js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { JobDTO, PitchAnalysisDTO, SongOutputRef } from "~/api";
+import { TimingAudio } from "~/lib/timingAudio";
 import KaraokePitchView from "./PitchView";
 import TranscriptView from "./TranscriptView";
 
@@ -46,7 +47,7 @@ beforeEach(() => {
   vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
 });
-it("reloads same-job pitch media and downloads when regenerated output revision changes", async () => {
+it("reloads same-job pitch media when regenerated output revision changes", async () => {
   const base = job();
   const initial: JobDTO = {
     ...base,
@@ -62,7 +63,6 @@ it("reloads same-job pitch media and downloads when regenerated output revision 
   setCurrentJob({ ...initial, result_revision: "revision-after" });
   await waitFor(() => expect(document.querySelector<HTMLAudioElement>('audio[src*="/results/song"]')?.getAttribute("src"))
     .toBe("/api/jobs/7/results/song?revision=revision-after&playback=1"));
-  expect(screen.getByRole("link", { name: "Download pitch JSON" })).toHaveAttribute("href", "/api/jobs/7/pitch?revision=revision-after");
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
@@ -190,7 +190,7 @@ function scrollPlayer(source = job()) {
     scroll(left, top);
   };
   const end = () => fireEvent(viewport, new Event("scrollend", { bubbles: true }));
-  const browsing = () => Boolean(document.querySelector(".pitch-follow-status")?.textContent?.trim());
+  const browsing = () => Boolean(document.querySelector(".pitch-follow-status")?.textContent?.includes("Auto-follow paused while browsing."));
   return { ...rendered, audio, viewport, state, time, scroll, wheel, end, browsing };
 }
 
@@ -220,6 +220,127 @@ function keyboardPlayer(source = job()) {
   });
   return { ...player, play };
 }
+
+it("centers active reference notes smoothly without overriding a manual vertical browse", () => {
+  const source = job();
+  source.pitch = { ...pitch, tracks: [{ label: "vocals", notes: [
+    { ...pitch.tracks[0].notes[0], midi: 80, start_s: 1, end_s: 3 },
+    { ...pitch.tracks[0].notes[0], midi: 60, start_s: 1, end_s: 3 },
+    { ...pitch.tracks[0].notes[0], midi: 40, start_s: 4, end_s: 6 },
+  ] }] };
+  const frames = new Map<number, FrameRequestCallback>();
+  let next = 0;
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => { frames.set(++next, callback); return next; });
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => { frames.delete(id); });
+  vi.spyOn(performance, "now").mockReturnValue(0);
+  const player = scrollPlayer(source);
+  const frame = (time: number) => {
+    const pending = [...frames.values()];
+    frames.clear();
+    pending.forEach(callback => callback(time));
+    fireEvent.scroll(player.viewport);
+  };
+  player.viewport.scrollTop = 0;
+  player.time(2);
+  frame(125);
+  const intermediate = player.viewport.scrollTop;
+  expect(intermediate).toBeGreaterThan(0);
+  frame(250);
+  expect(player.viewport.scrollTop).toBeGreaterThan(intermediate);
+  const lowerActiveRect = player.viewport.querySelectorAll(".pitch-note rect")[1];
+  expect(player.viewport.scrollTop).toBe(Number(lowerActiveRect.getAttribute("y")) + 10 - 72);
+  expect(player.browsing()).toBe(false);
+  const centered = player.viewport.scrollTop;
+  player.time(3.5);
+  frame(300);
+  expect(player.viewport.scrollTop).toBe(centered);
+  player.time(2);
+  frame(250);
+  player.wheel(player.viewport.scrollLeft, centered + 5);
+  player.end();
+  frame(250);
+  expect(player.viewport.scrollTop).toBe(centered);
+  player.wheel(player.viewport.scrollLeft, centered + 300);
+  player.end();
+  player.time(4.5);
+  frame(500);
+  expect(player.viewport.scrollTop).toBe(centered + 300);
+  expect(screen.getByRole("button", { name: "Resume timeline auto-follow" })).toBeVisible();
+  const lowRect = player.viewport.querySelectorAll(".pitch-note rect")[2];
+  const lowTarget = Number(lowRect.getAttribute("y")) + 10 - 72;
+  player.wheel(player.viewport.scrollLeft, lowTarget);
+  player.end();
+  expect(screen.queryByRole("button", { name: "Resume timeline auto-follow" })).not.toBeInTheDocument();
+  player.time(2);
+  frame(250);
+  expect(player.viewport.scrollTop).toBe(centered);
+  fireEvent.click(screen.getByRole("checkbox", { name: "Follow playback" }));
+  const disabled = player.viewport.scrollTop;
+  player.time(4.5);
+  frame(500);
+  expect(player.viewport.scrollTop).toBe(disabled);
+});
+
+it("only follows a paused clock when a real seek is in progress", () => {
+  const frames = new Map<number, FrameRequestCallback>();
+  let next = 0;
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => { frames.set(++next, callback); return next; });
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => { frames.delete(id); });
+  vi.spyOn(performance, "now").mockReturnValue(0);
+  const player = scrollPlayer();
+  player.state.paused = true;
+  fireEvent.pause(player.audio);
+  player.viewport.scrollTop = 0;
+  player.time(1.5);
+  expect(frames.size).toBe(0);
+  fireEvent.seeking(player.audio);
+  player.time(1.5);
+  const pending = [...frames.values()];
+  frames.clear();
+  pending.forEach(callback => callback(250));
+  expect(player.viewport.scrollTop).toBeGreaterThan(0);
+});
+
+it("reports real background and playback loading and clears it on completion, cancellation and buffering recovery", async () => {
+  const player = keyboardPlayer();
+  const start = Promise.withResolvers<void>();
+  player.play.mockImplementationOnce(() => { player.state.paused = false; fireEvent.play(player.audio); return start.promise; });
+  fireEvent.click(screen.getByRole("button", { name: "Play", exact: true }));
+  expect(screen.getByRole("button", { name: "Pause" })).toHaveAttribute("aria-busy", "true");
+  fireEvent.waiting(player.audio);
+  fireEvent.playing(player.audio);
+  expect(screen.getByRole("button", { name: "Pause" })).toHaveAttribute("aria-busy", "false");
+  start.resolve();
+  await start.promise;
+  fireEvent.waiting(player.audio);
+  expect(screen.getByRole("button", { name: "Pause" })).toHaveAttribute("aria-busy", "true");
+  fireEvent.pause(player.audio);
+  expect(screen.getByRole("button", { name: "Pause" })).toHaveAttribute("aria-busy", "false");
+  fireEvent.click(screen.getByRole("button", { name: "Full song" }));
+  const controls = screen.getByRole("group", { name: "Pitch background audio" });
+  expect(controls).toHaveAttribute("aria-busy", "true");
+  expect(within(controls).getByRole("status")).toBeVisible();
+  const candidate = document.querySelector<HTMLAudioElement>("audio[hidden]")!;
+  fireEvent.error(candidate);
+  expect(controls).toHaveAttribute("aria-busy", "false");
+  expect(within(controls).queryByRole("status")).not.toBeInTheDocument();
+});
+
+it("does not let an interrupted play promise clear a later loading attempt", async () => {
+  const player = keyboardPlayer();
+  const first = Promise.withResolvers<void>(), second = Promise.withResolvers<void>();
+  player.play.mockImplementationOnce(() => { player.state.paused = false; fireEvent.play(player.audio); return first.promise; });
+  player.play.mockImplementationOnce(() => { player.state.paused = false; fireEvent.play(player.audio); return second.promise; });
+  fireEvent.click(screen.getByRole("button", { name: "Play", exact: true }));
+  player.audio.pause();
+  fireEvent.click(screen.getByRole("button", { name: "Play", exact: true }));
+  first.resolve();
+  await first.promise;
+  expect(screen.getByRole("button", { name: "Pause" })).toHaveAttribute("aria-busy", "true");
+  second.resolve();
+  await second.promise;
+  expect(screen.getByRole("button", { name: "Pause" })).toHaveAttribute("aria-busy", "false");
+});
 
 function chooseBackground(name: RegExp | string) {
   fireEvent.click(screen.getByRole("button", { name }));
@@ -369,6 +490,38 @@ it("pairs the selected compatible instrument and vocal works for timing practice
   const vocal = document.querySelector<HTMLAudioElement>("body > audio[hidden]")!;
   expect(vocal.getAttribute("src")).toContain("/jobs/21/results/vocals?revision=v1");
   expect(gain.gain.value).toBe(0.75);
+});
+
+it("shows timing-practice play as loading until both audio sources finish starting", async () => {
+  const gain = { gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() };
+  const node = { connect: () => gain, disconnect: vi.fn() };
+  vi.stubGlobal("AudioContext", vi.fn(() => ({
+    createGain: () => gain, createMediaElementSource: () => node, destination: {},
+    resume: () => Promise.resolve(), close: () => Promise.resolve(),
+  })));
+  const source = withTimedLyrics(job());
+  source.manifest!.push({ label: "instruments", filename: "instruments.mp3", download_name: "instruments.mp3", duration_s: 70, size_bytes: 100 });
+  keyboardPlayer(source);
+  fireEvent.click(screen.getByRole("button", { name: "Learn timings" }));
+  const dialog = screen.getByRole("dialog", { name: "Learn timings" });
+  const vocal = document.querySelector<HTMLAudioElement>("body > audio[hidden]")!;
+  Object.defineProperty(vocal, "readyState", { configurable: true, value: 4 });
+  const instruments = document.querySelector<HTMLAudioElement>(".pitch-view audio[hidden]")!;
+  Object.defineProperty(instruments, "readyState", { configurable: true, value: 4 });
+  fireEvent.loadedMetadata(instruments);
+  fireEvent.seeked(instruments);
+  const play = within(dialog).getByRole("button", { name: "Play", exact: true });
+  await waitFor(() => expect(play).toBeEnabled());
+  const pending = Promise.withResolvers<void>();
+  const start = vi.spyOn(TimingAudio.prototype, "play").mockReturnValue(pending.promise);
+  fireEvent.click(play);
+  expect(start).toHaveBeenCalledOnce();
+  expect(play).toHaveAttribute("aria-busy", "true");
+  fireEvent.playing(instruments);
+  expect(play).toHaveAttribute("aria-busy", "true");
+  pending.resolve();
+  await pending.promise;
+  await waitFor(() => expect(play).toHaveAttribute("aria-busy", "false"));
 });
 
 it.each(["public", "private"] as const)("keeps lyrics visible and disposes %s vocal practice on exit", async (availability) => {
@@ -1087,7 +1240,6 @@ it("maps original reference playback to output time and shows honest empty-stem 
   audio.currentTime = 5;
   fireEvent.timeUpdate(audio);
   expect(document.querySelector(".pitch-playhead")).toHaveAttribute("x1", "400");
-  expect(screen.getByText("Original full song (unchanged, not isolated vocals)")).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Pitch vocal stem"), { target: { value: "backing" } });
   expect(document.querySelectorAll(".pitch-note")).toHaveLength(0);
   expect(document.querySelector(".pitch-view > [role=status]")).toHaveTextContent("No confident voiced notes detected");

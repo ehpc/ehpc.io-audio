@@ -1,4 +1,6 @@
 import { execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { expect } from '@playwright/test';
@@ -157,6 +159,87 @@ with db._session() as conn:
     }
   });
 }
+
+test('deleted cache songs tag and sort after active ones without reordering within groups', async ({ page }, info) => {
+  test.setTimeout(60_000);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const fixtureToken = randomBytes(8).toString('hex');
+  const seeded = JSON.parse(execFileSync('uv', ['run', 'python', '-c', String.raw`
+import hashlib, json, sys
+from backend import cache_catalog, config, db
+from separator.artifact_cache import cached_bytes, cache_key
+assert config.QUEUE_CONCURRENCY == 0
+token = sys.argv[1]
+library_ids = []
+digests = []
+paths = []
+titles = ['First active', 'Second active', 'Deleted first', 'Deleted second']
+for index, title in enumerate(titles):
+    audio = ('deleted-ui-'+token+'-'+str(index)).encode()
+    digest = hashlib.sha256(audio).hexdigest()
+    digests.append(digest)
+    cache_name = cache_key('deleted-ui-'+token+'-'+str(index))
+    paths.append('keys/'+cache_name+'.bin')
+    with cache_catalog.capture() as recorder:
+        recorder.bind(audio, title, 'Fixture artist')
+        cached_bytes(config.DATA_DIR/'artifacts'/'keys', cache_name, lambda: b'fixture cache')
+    if index < 2:
+        with db._session() as conn:
+            cursor = conn.execute("INSERT INTO library_songs(session_id) VALUES (?)", ('acct:e2e-deleted-fixture',))
+            song_id = cursor.lastrowid
+            conn.execute(
+                "INSERT INTO library_song_sources(session_id,kind,identity,song_id) VALUES (?,?,?,?)",
+                ('acct:e2e-deleted-fixture', 'sha256', digest, song_id),
+            )
+            library_ids.append(song_id)
+print(json.dumps({'libraryIds': library_ids, 'digests': digests, 'paths': paths}))
+`, fixtureToken], { cwd: process.env.E2E_REPO_ROOT!, env: { ...process.env, DATA_DIR: process.env.E2E_DATA_DIR! } }).toString()) as {
+    libraryIds: number[];
+    digests: string[];
+    paths: string[];
+  };
+  await page.goto('/');
+  try {
+    await page.getByRole('button', { name: 'Admin', exact: true }).click();
+    await page.getByRole('button', { name: 'Cached songs', exact: true }).click();
+    const cache = page.getByRole('region', { name: 'Cached songs' });
+    await expect(cache.getByText('Second active')).toBeVisible();
+    await expect(cache.getByText('Deleted first')).toBeVisible();
+    const order = await cache.locator('ul li').evaluateAll(items => items.flatMap(item =>
+      item.textContent?.match(/(?:First active|Second active|Deleted first|Deleted second)/)?.[0] ?? []));
+    expect(order).toEqual(['First active', 'Second active', 'Deleted first', 'Deleted second']);
+    for (const title of ['Deleted first', 'Deleted second']) {
+      const item = cache.getByText(title).locator('..');
+      await expect(item.getByText('Deleted', { exact: true })).toBeVisible();
+    }
+    await expect(cache.getByText('First active').locator('..').getByText('Deleted', { exact: true })).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath('admin-cache-deleted-1440.png'), fullPage: true, animations: 'disabled' });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.screenshot({ path: info.outputPath('admin-cache-deleted-390.png'), fullPage: true, animations: 'disabled' });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  } finally {
+    execFileSync('uv', ['run', 'python', '-c', String.raw`
+import json, sys
+from pathlib import Path
+from backend import cache_catalog, config, db
+assert config.QUEUE_CONCURRENCY == 0
+fixture = json.loads(sys.argv[1])
+with db._session() as conn:
+    for song_id in fixture['libraryIds']:
+        conn.execute("DELETE FROM library_song_sources WHERE song_id=?", (song_id,))
+        conn.execute("DELETE FROM library_songs WHERE id=?", (song_id,))
+for relative in fixture['paths']:
+    (config.DATA_DIR/'artifacts'/relative).unlink(missing_ok=True)
+with cache_catalog._connection() as conn:
+    for digest in fixture['digests']:
+        conn.execute("DELETE FROM songs WHERE digest=?", (digest,))
+    for relative in fixture['paths']:
+        conn.execute("DELETE FROM complete_paths WHERE path=?", (relative,))
+        conn.execute("DELETE FROM dependencies WHERE parent=? OR child=?", (relative, relative))
+        conn.execute("DELETE FROM source_fingerprints WHERE path=?", (relative,))
+`, JSON.stringify(seeded)], { cwd: process.env.E2E_REPO_ROOT!, env: { ...process.env, DATA_DIR: process.env.E2E_DATA_DIR! } });
+  }
+});
 
 test('song regeneration preserves both owners’ Library entries and replaces results in place', async ({ page, browser }) => {
   test.setTimeout(120_000);

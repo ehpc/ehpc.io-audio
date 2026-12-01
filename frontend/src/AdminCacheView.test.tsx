@@ -12,8 +12,8 @@ vi.mock("./api", async original => ({
   regenerateAdminCache: vi.fn(),
 }));
 const songs: api.AdminCacheSong[] = [
-  { id: "a", title: "Silver harbor", artist: "Example singer", bytes: 4096, regenerable: true, matched_jobs: 2, unavailable_reason: null },
-  { id: "b", title: "Quiet morning", artist: null, bytes: 2048, regenerable: false, matched_jobs: 0, unavailable_reason: "No verified saved original is available." },
+  { id: "a", title: "Silver harbor", artist: "Example singer", bytes: 4096, regenerable: true, matched_jobs: 2, unavailable_reason: null, deleted: false },
+  { id: "b", title: "Quiet morning", artist: null, bytes: 2048, regenerable: false, matched_jobs: 0, unavailable_reason: "No verified saved original is available.", deleted: false },
 ];
 const ready: api.AdminCache = { songs, unattributed_bytes: 0, selective_ready: true, busy: false, unsafe: false, unmatched_completed_jobs: 0 };
 const operation = (status: api.SongRegeneration["status"] = "queued"): api.SongRegeneration => ({
@@ -39,6 +39,41 @@ const deferred = <T,>() => {
   const promise = new Promise<T>(accept => { resolve = accept; });
   return { promise, resolve };
 };
+
+it("tags deleted cache entries at the end without changing order within either group", async () => {
+  vi.mocked(api.adminCache).mockResolvedValue({
+    ...ready,
+    songs: [
+      songs[0],
+      { ...songs[1], id: "c", title: "Deleted first", deleted: true },
+      { ...songs[1], id: "d", title: "Another active", deleted: false },
+      { ...songs[1], id: "e", title: "Deleted second", deleted: true },
+    ],
+  });
+  render(() => <AdminCacheView />);
+  await screen.findByText("Silver harbor");
+  const list = screen.getByRole("region", { name: "Cached songs" }).querySelector("ul");
+  expect([...list!.querySelectorAll("li")].map(item => item.textContent?.match(/(?:Silver harbor|Another active|Deleted first|Deleted second)/)?.[0]))
+    .toEqual(["Silver harbor", "Another active", "Deleted first", "Deleted second"]);
+  const deletedBadge = within(screen.getByText("Deleted first").closest("li")!).getByText("Deleted");
+  expect(within(screen.getByText("Silver harbor").closest("li")!).queryByText("Deleted")).not.toBeInTheDocument();
+});
+
+it("keeps unresolved membership songs unlabelled and in the active group", async () => {
+  vi.mocked(api.adminCache).mockResolvedValue({
+    ...ready,
+    songs: [
+      { ...songs[1], id: "c", title: "Unresolved song", deleted: null },
+      songs[0],
+    ],
+  });
+  render(() => <AdminCacheView />);
+  await screen.findByText("Silver harbor");
+  const list = screen.getByRole("region", { name: "Cached songs" }).querySelector("ul");
+  expect([...list!.querySelectorAll("li")].map(item => item.textContent?.match(/(?:Silver harbor|Unresolved song)/)?.[0]))
+    .toEqual(["Unresolved song", "Silver harbor"]);
+  expect(screen.queryByText("Deleted")).not.toBeInTheDocument();
+});
 
 it("keeps an accepted song operation when its older status read arrives late", async () => {
   const oldStatus = deferred<api.SongRegeneration[]>();

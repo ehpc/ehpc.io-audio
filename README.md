@@ -46,7 +46,7 @@ Browser → FastAPI / SQLite / single audio worker on the VPS
   so there's exactly one port to expose.
 - Access is invite-only, using email verification codes and an HTTP-only
   session cookie. Library songs and their physical processing work belong to the
-  signed-in account; reloading restores the current song and its active work.
+  signed-in account; reloading selects the top History entry and independently restores active work.
 - **SSE job updates** send comment heartbeats every 15 seconds, with
   `Cache-Control: no-cache` and `X-Accel-Buffering: no`, so quiet, long-running
   jobs keep their live status stream open through proxies. The stream subscribes
@@ -111,6 +111,10 @@ original files, named downloads, karaoke
 reference audio, accounts and model weights remain intact. Active, queued or
 unresolved work can block clearing; the server reports that conflict without
 removing the selection.
+Cached sources proven absent from every owner's Library are marked **Deleted**
+and listed after active and unresolved sources, preserving each group's order.
+Unresolved source identities remain untagged; re-adding a matching source to a
+Library marks it active again.
 
 Administrators can regenerate one or more selected cached songs. After the same
 quiescence and attribution checks used by selective clearing, their reusable
@@ -298,18 +302,19 @@ physical work ID and result revision. The unmodified original remains on the
 source clock; the player converts timing when it is used as a reference.
 
 Expanded results show **Karaoke with pitches**, **Lyrics with pitches**, then
-**Lyrics**, with the track title as the Results heading. The Library rail keeps
-History beside the workspace on desktop; on smaller screens, the sticky
+**Lyrics**, with the track title above the **Add outputs** action. The Library rail
+keeps History beside the workspace on desktop; on smaller screens, the sticky
 **Library** button opens a drawer and remains available while viewing results.
 The current entry is highlighted and stays in its priority-sorted position.
 Rows default to **Most used** (explicitly opening a library entry); the header's
-**Sort library** popup switches to **Date added (newest first)**. Only activating a
-library entry counts as an open—not restoring the current job or background
-refreshes. History entries show the full song title, wrapping long titles within
+**Sort library** popup switches to **Date added (newest first)**. On reload, the
+top History entry is selected without counting a manual open; independently
+tracked work remains available in the job dock. Only activating a library entry
+counts as an open—not automatic selection or background refreshes. History entries show the full song title, wrapping long titles within
 the rail or drawer, and the date; the Delete action
 appears for completed entries. Select a failed entry to open
 its error and retry the original source and options. Open a completed entry for
-lyrics, individual audio and pitch JSON downloads when present. Timestamped
+lyrics and individual audio downloads when present. Timestamped
 lyrics remain visible while online-alignment and raw-recognition diagnostics are
 initially collapsed in the **Online alignment and raw recognition details**
 disclosure.
@@ -901,7 +906,12 @@ With **Follow playback** enabled, the timeline advances when the playhead passes
 about 75% of the visible note area, excluding the sticky note axis, leaving room
 to see upcoming notes. A manual horizontal pan pauses auto-follow when it moves
 the playhead outside the visible note region; pointer movement or vertical-only
-scrolling does not pause it. A manual horizontal return that brings the
+scrolling does not pause horizontal following. While notes are active, vertical
+following smoothly centers the selected reference track's current pitches. If
+simultaneous notes span more than the usable grid, it centers an actual active
+note; silence leaves the vertical view unchanged. A vertical pan pauses vertical
+following only when all active notes leave the visible grid; returning an active
+note to view or choosing **Resume auto-follow** resumes it. A manual horizontal return that brings the
 current playhead back into the visible note region resumes it after the gesture
 finishes; the sticky note axis does not count as visible time.
 The clock moving into a stationary browsed view, seeking, skipping, source
@@ -910,10 +920,13 @@ an explicit opt-out; turning it back on does not clear an existing browsing
 pause. Browsers without native scroll-end events use a best-effort
 stationary-frame fallback for gesture completion.
 Alternatively, **Resume auto-follow** restores Follow and moves the timeline to
-the current playback position without seeking or changing playback. It preserves
-the vertical view and focuses the timeline for keyboard use.
+the current playback position without seeking or changing playback. It also resumes
+vertical following and focuses the timeline for keyboard use.
 A seek in the native audio controls reveals the playhead even with Follow off,
 without clearing an existing browsing pause.
+Background switches show a loading indicator until their candidate audio is
+ready; playback shows one while starting or buffering. A switch keeps the current
+backing selected until its replacement is ready.
 
 The karaoke reader centers the current lyric line and a dimmed next timed line.
 Natural progression slides the next line upward; seeks jump directly, and
@@ -1050,9 +1063,8 @@ Reference reconciliation happens before these links are made. Provider-only,
 uncorroborated words do not acquire word links, and the complete unprompted
 recognition remains in provenance. Empty voiced tracks stay honestly empty.
 
-**Download pitch JSON** is available in the selected song's Karaoke section
-through the session-protected `/api/jobs/{work_id}/pitch` endpoint. The same
-canonical payload appears as `pitch` in selected work detail and SSE. Version 1
+The session-protected `/api/jobs/{work_id}/pitch` endpoint serves pitch JSON.
+The same canonical payload appears as `pitch` in selected work detail and SSE. Version 1
 includes model,
 source/output durations, requested pitch/tempo, explicit output timestamp/pitch
 references, and per-stem `tracks`. Each note has `start_s`, `end_s`, fractional

@@ -32,7 +32,7 @@ beforeEach(() => {
 
 it("changes each stem independently and uses its own physical work and revision", async () => {
   render(() => <ResultsView detail={song} onReset={vi.fn()} refreshToken={0} onStaleDetail={vi.fn()} />);
-  expect(await screen.findByRole("link", { name: "Download pitch JSON" })).toHaveAttribute("href", "/api/jobs/12/pitch?revision=k12");
+  const firstKaraoke = await screen.findByRole("region", { name: "Karaoke with pitches" });
   expect(await screen.findAllByText("Source key: C major")).toHaveLength(2);
   const vocals = screen.getByRole("combobox", { name: "vocals version" });
   const instruments = screen.getByRole("combobox", { name: "instruments version" });
@@ -44,7 +44,8 @@ it("changes each stem independently and uses its own physical work and revision"
   expect(screen.getByRole("link", { name: "Download original" })).toHaveAttribute("href", "/api/jobs/4/original");
   fireEvent.change(screen.getByRole("combobox", { name: "Karaoke version" }), { target: { value: "2:100" } });
   expect(vocals).toHaveValue("2:100");
-  expect(await screen.findByRole("link", { name: "Download pitch JSON" })).toHaveAttribute("href", "/api/jobs/22/pitch?revision=k22");
+  await vi.waitFor(() => expect(screen.getByRole("region", { name: "Karaoke with pitches" })).not.toBe(firstKaraoke));
+  expect(vi.mocked(api.getJob)).toHaveBeenCalledWith(22);
 });
 
 it("keeps an explicitly chosen pitched-lyrics version when karaoke changes independently", async () => {
@@ -102,11 +103,11 @@ it("keeps completed downloads visible while another work runs or fails", async (
 it("reloads a changed physical work revision without losing existing output links", async () => {
   const [detail, setDetail] = createSignal(song);
   render(() => <ResultsView detail={detail()} onReset={vi.fn()} refreshToken={0} onStaleDetail={vi.fn()} />);
-  expect(await screen.findByRole("link", { name: "Download pitch JSON" })).toHaveAttribute("href", "/api/jobs/12/pitch?revision=k12");
+  const oldKaraoke = await screen.findByRole("region", { name: "Karaoke with pitches" });
   revisions.set(12, "regenerated");
   setDetail({ ...song, variants: [{ ...song.variants[0], karaoke_revision: "regenerated" }, song.variants[1]] });
   expect(screen.getByRole("link", { name: "Download vocals.mp3" })).toHaveAttribute("href", "/api/jobs/10/results/vocals?revision=v10");
-  await vi.waitFor(() => expect(screen.getByRole("link", { name: "Download pitch JSON" })).toHaveAttribute("href", "/api/jobs/12/pitch?revision=regenerated"));
+  await vi.waitFor(() => expect(screen.getByRole("region", { name: "Karaoke with pitches" })).not.toBe(oldKaraoke));
   expect(vi.mocked(api.getJob).mock.calls.filter(([id]) => id === 12)).toHaveLength(2);
 });
 
@@ -127,10 +128,10 @@ it("discards a newer work generation until song detail catches up", async () => 
   revisions.set(12, "new-generation");
   pending.resolve(await load(12));
   await vi.waitFor(() => expect(stale).toHaveBeenCalledWith(song.summary.id));
-  expect(screen.queryByRole("link", { name: "Download pitch JSON" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Karaoke with pitches" })).not.toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Download vocals.mp3" })).toHaveAttribute("href", "/api/jobs/10/results/vocals?revision=v10");
   setDetail({ ...song, variants: [{ ...song.variants[0], karaoke_revision: "new-generation" }, song.variants[1]] });
-  expect(await screen.findByRole("link", { name: "Download pitch JSON" })).toHaveAttribute("href", "/api/jobs/12/pitch?revision=new-generation");
+  expect(await screen.findByRole("region", { name: "Karaoke with pitches" })).toBeInTheDocument();
 });
 
 it("retries a failed lazy load only when the user explicitly refreshes the song", async () => {
@@ -140,7 +141,7 @@ it("retries a failed lazy load only when the user explicitly refreshes the song"
   expect(await screen.findByRole("alert")).toHaveTextContent("analysis unavailable");
   expect(vi.mocked(api.getJob).mock.calls.filter(([id]) => id === 12)).toHaveLength(1);
   setRefreshToken(1);
-  expect(await screen.findByRole("link", { name: "Download pitch JSON" })).toHaveAttribute("href", "/api/jobs/12/pitch?revision=k12");
+  expect(await screen.findByRole("region", { name: "Karaoke with pitches" })).toBeInTheDocument();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   expect(vi.mocked(api.getJob).mock.calls.filter(([id]) => id === 12)).toHaveLength(2);
 });

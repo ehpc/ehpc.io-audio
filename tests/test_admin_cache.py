@@ -94,6 +94,62 @@ def failed_stage():
     return job, key, receipt, diagnostic
 
 
+def test_cache_deleted_tracks_global_library_membership(client, other_client):
+    audio = b"same verified raw source"
+    digest = hashlib.sha256(audio).hexdigest()
+    path = artifact("keys", "f" * 64, b"cached")
+    song_id = associated(audio, path, "Shared source")
+    first_owner = client.get("/api/auth/me").json()["id"]
+    second_owner = other_client.get("/api/auth/me").json()["id"]
+
+    def add_library_source(owner, source_name):
+        submitted = db.insert_job(owner, "upload", source_name, SeparationOptions())
+        assert submitted.work_id is not None
+        work_id = submitted.work_id
+        with db._session() as conn:
+            conn.execute(
+                "INSERT INTO library_song_sources(session_id,kind,identity,song_id) "
+                "VALUES (?,?,?,?)",
+                (owner, "sha256", digest, work_id),
+            )
+        return work_id
+
+    def listed_deleted():
+        songs = client.get("/api/admin/cache").json()["songs"]
+        return next(song["deleted"] for song in songs if song["id"] == song_id)
+
+    first_work = add_library_source(first_owner, "first.wav")
+    second_work = add_library_source(second_owner, "second.wav")
+    assert listed_deleted() is False
+
+    with db._session() as conn:
+        conn.execute("DELETE FROM library_song_sources WHERE song_id=?", (first_work,))
+        conn.execute("DELETE FROM library_songs WHERE id=?", (first_work,))
+    assert listed_deleted() is False
+
+    with db._session() as conn:
+        conn.execute("DELETE FROM library_song_sources WHERE song_id=?", (second_work,))
+        conn.execute("DELETE FROM library_songs WHERE id=?", (second_work,))
+    assert listed_deleted() is True
+
+    add_library_source(first_owner, "readded.wav")
+    assert listed_deleted() is False
+
+
+def test_cache_unresolved_legacy_url_library_is_unknown_not_deleted(client):
+    audio = b"legacy url-only cached source"
+    path = artifact("keys", "9" * 64, b"cached legacy")
+    song_id = associated(audio, path, "Legacy source")
+    owner = client.get("/api/auth/me").json()["id"]
+    submitted = db.insert_job(
+        owner, "url", "https://example.test/legacy", SeparationOptions()
+    )
+    assert submitted.work_id is not None
+    listed = client.get("/api/admin/cache").json()["songs"]
+    song = next(item for item in listed if item["id"] == song_id)
+    assert song["deleted"] is None
+
+
 def test_admin_and_request_validation(client, other_client):
     anonymous = TestClient(app, base_url="https://testserver")
     assert anonymous.get("/api/admin/cache").status_code == 401

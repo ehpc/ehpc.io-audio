@@ -115,7 +115,6 @@ it("also shows both legacy views when they were explicitly requested", async () 
   expect((await screen.findByRole("region", { name: "Aligned pitch and lyric text" })).textContent).toBe(job.pitched_lyrics![0].text);
   expect(screen.getByRole("heading", { name: "Karaoke with pitches" })).toBeInTheDocument();
   expect(screen.getByLabelText("Timestamped lyrics")).toHaveTextContent("not the pitched renderer");
-  expect(screen.getByRole("link", { name: "Download pitch JSON" })).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Download timestamped TXT" })).toBeInTheDocument();
 });
 
@@ -196,16 +195,17 @@ it("keeps the latest history selection through metadata updates and opens a song
     fireEvent.click(secondTitle);
     const secondKaraoke = await screen.findByRole("region", { name: "Karaoke with pitches" });
     expect(secondKaraoke).toBeVisible();
-    expect(screen.getByRole("heading", { level: 2, name: "Second song" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Download original" })).toHaveAttribute("href", "/api/jobs/10/original");
 
     setSelected({ ...second, title: "Second song refreshed" });
-    expect(screen.getByRole("heading", { level: 2, name: "Second song refreshed" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Download original" })).toHaveAttribute("href", "/api/jobs/10/original");
+    expect(screen.getByRole("region", { name: "Karaoke with pitches" })).toBe(secondKaraoke);
 
     await userEvent.click(secondTitle);
     expect(await screen.findByRole("region", { name: "Karaoke with pitches" })).toBeVisible();
 
     await userEvent.click(screen.getByRole("button", { name: "No karaoke", exact: true }));
-    expect(screen.getByRole("heading", { level: 2, name: "No karaoke" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Download original" })).toHaveAttribute("href", "/api/jobs/11/original");
     expect(screen.queryByRole("region", { name: "Karaoke with pitches" })).not.toBeInTheDocument();
   } finally {
     if (original) Object.defineProperty(HTMLElement.prototype, "scrollIntoView", original);

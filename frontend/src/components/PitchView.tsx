@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, onMount, Show, untrack, type Component } from "solid-js";
 import { Portal } from "solid-js/web";
 import type { JobDTO, LearningHint, PitchNoteDTO, SongOutputRef } from "~/api";
-import { originalUrl, pitchDownloadUrl, pitchVocalsUrl, playbackUrl, recoverPitchVocals, resultUrl } from "~/api";
+import { originalUrl, pitchVocalsUrl, playbackUrl, recoverPitchVocals, resultUrl } from "~/api";
 import { displayOutputLabel } from "~/lib/expectedStems";
 import { NOTE_NAMES, noteName } from "~/lib/pitchNotes";
 import { LivePitchTrace } from "~/lib/livePitchTrace";
@@ -115,8 +115,12 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
   const [playbackError, setPlaybackError] = createSignal("");
   const [referenceError, setReferenceError] = createSignal("");
   const [nativePaused, setNativePaused] = createSignal(true);
+  const [pendingReference, setPendingReference] = createSignal<string | null>(null);
+  const [playbackLoading, setPlaybackLoading] = createSignal(false);
+  const [timingStarting, setTimingStarting] = createSignal(false);
   const [seeking, setSeeking] = createSignal(false);
   const [seekRevision, setSeekRevision] = createSignal(0);
+  const [verticalBrowsing, setVerticalBrowsing] = createSignal(false);
   const [karaokeFullscreen, setKaraokeFullscreen] = createSignal<"karaoke" | "learning" | "timing" | null>(null);
   const [learningHint, setLearningHint] = createSignal<LearningHint>("full");
   const [learningLoading, setLearningLoading] = createSignal(false);
@@ -171,6 +175,13 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
   const heldScrollKeys = new Set<string>();
   let settlingFrame: number | undefined;
   let playbackFrame: number | undefined;
+  let verticalFrame: number | undefined;
+  let verticalTarget: number | undefined;
+  const cancelVerticalFollow = () => {
+    if (verticalFrame !== undefined) cancelAnimationFrame(verticalFrame);
+    verticalFrame = undefined;
+    verticalTarget = undefined;
+  };
   let playAttempt = 0;
   const gestureActive = () => activePointer !== null || touching || heldScrollKeys.size > 0;
   const hasNativeScrollEnd = () => "onscrollend" in viewport;
@@ -188,6 +199,7 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
     returnedToPlayhead = false;
     scrollSettled = false;
     cancelSettling();
+    followVerticalPitch(position());
   };
   const settleLegacyScroll = () => {
     if (!viewport || hasNativeScrollEnd() || gestureActive() || !userScroll) return;
@@ -211,6 +223,7 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
     settlingFrame = requestAnimationFrame(sample);
   };
   const armUserScroll = () => {
+    cancelVerticalFollow();
     userScroll = true;
     legacyScroll = !hasNativeScrollEnd();
     scrollSettled = false;
@@ -247,6 +260,18 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
     if (!userScroll && legacyScroll) userScroll = true;
     if (!userScroll) return;
     userScrolled = true;
+    if (top !== previousTop) {
+      cancelVerticalFollow();
+      const active = notes().filter(note => note.start_s <= position() && position() < note.end_s);
+      if (active.length) {
+        const bottom = viewport.clientHeight - (hasWordLane() ? 64 : 0) - (lyricLines().length ? 64 : 0);
+        const visible = active.some(note => {
+          const y = 32 + (rows()[0] - Math.round(note.midi)) * ROW_HEIGHT - top;
+          return y < bottom && y + ROW_HEIGHT > 32;
+        });
+        setVerticalBrowsing(!visible);
+      }
+    }
     scrollSettled = false;
     if (left !== previousLeft) {
       const x = AXIS_WIDTH + position() * zoom();
@@ -395,6 +420,7 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
       window.removeEventListener("keyup", keyEnded);
       window.removeEventListener("scrollend", scrollEnded, true);
       cancelSettling();
+      cancelVerticalFollow();
       stopPlaybackClock();
     });
   });
@@ -495,6 +521,7 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
   };
   const cancelReference = (restorePlayback = true) => {
     const previous = pending;
+    setPendingReference(null);
     pending = undefined;
     if (!previous) return;
     const discarded = slots[previous.slot];
@@ -523,6 +550,8 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
     const previous = audio;
     const oldSlot = activeSlot();
     pending = undefined;
+    setPendingReference(null);
+    setPlaybackLoading(false);
     playAttempt++;
     trace.break();
     loadedReferenceUrl = referenceUrl(candidate.label);
@@ -595,6 +624,7 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
     if (!url) return;
     const slot = 1 - activeSlot();
     pending = { slot, label, phase: "loading", wasPlaying: learningIntent ?? false, learningEntry: learningIntent !== undefined, timingEntry };
+    setPendingReference(label);
     setPlaybackError("");
     setReferenceError("");
     sources[slot][1]({ url });
@@ -634,10 +664,23 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
     if (practiceChanged) setReferenceError("Timing practice stopped because its audio changed. Open it again to use the updated tracks.");
   });
   function stopTiming() {
+    setTimingStarting(false);
     timingAudio?.dispose();
     timingAudio = undefined;
     setTimingReady(false);
     setLearningLoading(false);
+  }
+  function playTiming(session: TimingAudio) {
+    const player = audio;
+    const attempt = ++playAttempt;
+    setTimingStarting(true);
+    void session.play().then(() => {
+      if (session === timingAudio && player === audio && attempt === playAttempt) setTimingStarting(false);
+    }, error => {
+      if (session !== timingAudio || player !== audio || attempt !== playAttempt) return;
+      setTimingStarting(false);
+      setReferenceError(error instanceof Error ? error.message : "Timing practice audio could not be played.");
+    });
   }
   function startTimingCompanion() {
     const session = timingAudio;
@@ -650,9 +693,7 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
       if (session !== timingAudio || karaokeFullscreen() !== "timing") return;
       setLearningLoading(false);
       setTimingReady(true);
-      if (timingWantsPlay) void session.play().catch(error => {
-        if (session === timingAudio) setReferenceError(error instanceof Error ? error.message : "Timing practice audio could not be played.");
-      });
+      if (timingWantsPlay) playTiming(session);
     }, error => {
       if (session === timingAudio) {
         setLearningLoading(false);
@@ -746,10 +787,12 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
     scrollSettled = false;
     setFollow(true);
     setBrowsing(false);
+    setVerticalBrowsing(false);
     if (!viewport?.isConnected || !audio || !Number.isFinite(audio.currentTime)) return;
     const current = fromAudioTime(audio.currentTime);
     setPosition(current);
     moveViewport(AXIS_WIDTH + current * zoom() - viewport.clientWidth * 0.25);
+    followVerticalPitch(current);
     viewport.focus();
   };
   let rulerGesture: { x: number; y: number; scrollLeft: number; moved: boolean } | undefined;
@@ -768,7 +811,7 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
       if (!audio.paused) audio.pause();
       else {
         setReferenceError("");
-        void timingAudio?.play().catch(error => setReferenceError(error instanceof Error ? error.message : "Timing practice audio could not be played."));
+        if (timingAudio) playTiming(timingAudio);
       }
       return;
     }
@@ -778,14 +821,19 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
       return;
     }
     const attempt = ++playAttempt;
-    if (!audio.paused) audio.pause();
+    if (!audio.paused) { setPlaybackLoading(false); audio.pause(); }
     else {
       setReferenceError("");
       setPlaybackError("");
-      void audio.play().catch((error: unknown) => {
-        if (attempt !== playAttempt) return;
+      const player = audio;
+      setPlaybackLoading(true);
+      void player.play().then(() => {
+        if (attempt === playAttempt && audio === player) setPlaybackLoading(false);
+      }, (error: unknown) => {
+        if (attempt !== playAttempt || audio !== player) return;
+        setPlaybackLoading(false);
         // Native pause/load can interrupt a pending play without a media failure.
-        if (error instanceof DOMException && error.name === "AbortError" && audio.paused) return;
+        if (error instanceof DOMException && error.name === "AbortError" && player.paused) return;
         setPlaybackError(error instanceof Error || error instanceof DOMException
           ? error.message : "This reference audio could not be played.");
       });
@@ -829,6 +877,7 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
   };
   createEffect(() => {
     track()?.label;
+    cancelVerticalFollow();
     dismissTooltip();
     setSelectedNote(null);
     setSelectedWord(null);
@@ -843,9 +892,41 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
     const availableHeight = viewport.clientHeight - (hasWordLane() ? 64 : 0) - (lyricLines().length ? 64 : 0);
     moveViewport(viewport.scrollLeft, rowCenter - availableHeight / 2);
   });
+  const followVerticalPitch = (time: number) => {
+    if (!viewport || !follow() || browsing() || verticalBrowsing() || gestureActive() || (userScroll && userScrolled)) return;
+    const active: number[] = [];
+    for (const note of notes()) {
+      if (note.start_s <= time && time < note.end_s) active.push(Math.round(note.midi));
+    }
+    if (!active.length) { cancelVerticalFollow(); return; }
+    const usable = Math.max(0, viewport.clientHeight - 32 - (hasWordLane() ? 64 : 0) - (lyricLines().length ? 64 : 0));
+    const low = Math.min(...active), high = Math.max(...active);
+    const center = (high - low + 1) * ROW_HEIGHT <= usable
+      ? (low + high) / 2
+      : active.sort((left, right) => left - right)[Math.floor((active.length - 1) / 2)];
+    const target = Math.max(0, Math.min(viewport.scrollHeight - viewport.clientHeight,
+      (rows()[0] - center + 0.5) * ROW_HEIGHT - usable / 2));
+    if (verticalTarget !== undefined && Math.abs(verticalTarget - target) < 1) return;
+    cancelVerticalFollow();
+    verticalTarget = target;
+    const start = viewport.scrollTop;
+    if (Math.abs(start - target) < 1) return;
+    const began = performance.now();
+    const animate = (now: number) => {
+      if (!viewport || !follow() || browsing() || verticalBrowsing() || gestureActive() || (userScroll && userScrolled)) {
+        cancelVerticalFollow(); return;
+      }
+      const progress = Math.min(1, Math.max(0, (now - began) / 250));
+      moveViewport(viewport.scrollLeft, start + (target - start) * (1 - (1 - progress) ** 3));
+      if (progress < 1) verticalFrame = requestAnimationFrame(animate);
+      else verticalFrame = undefined;
+    };
+    verticalFrame = requestAnimationFrame(animate);
+  };
   const updatePosition = () => {
     const next = fromAudioTime(audio.currentTime);
     setPosition(next);
+    if (!audio.paused || audio.seeking || seeking() || nativeSeekPending) followVerticalPitch(next);
     // Armed input alone is not movement (for example a subpixel wheel delta).
     // Observe pending physical movement before any auto-follow write.
     if (nativeSeekPending) {
@@ -863,8 +944,8 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
   };
 
   const BackgroundControls = () => (
-        <div role="group" aria-label="Pitch background audio" aria-describedby={!hasOutput("instruments") || !hasOutput("drums") || !hasOutput("drums-vocals") ? backgroundHelpId : undefined}
-          class="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+        <div role="group" aria-label="Pitch background audio" aria-busy={Boolean(pendingReference())} aria-describedby={!hasOutput("instruments") || !hasOutput("drums") || !hasOutput("drums-vocals") ? backgroundHelpId : undefined}
+          class="pitch-background-controls flex min-w-0 max-w-full flex-wrap items-center gap-2">
           <span>Background audio</span>
           <Button type="button" class="h-auto min-h-11 max-w-full whitespace-normal" variant={reference() === "song" ? "secondary" : "outline"} aria-pressed={reference() === "song"} disabled={!hasSong()} onClick={() => changeReference("song")}>Full song</Button>
           <Button type="button" class="h-auto min-h-11 max-w-full whitespace-normal" variant={reference() === "vocals" ? "secondary" : "outline"} aria-pressed={reference() === "vocals"} disabled={!hasVocals()} onClick={() => changeReference("vocals")}>Just vocals</Button>
@@ -872,6 +953,7 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
           <Button type="button" class="h-auto min-h-11 max-w-full whitespace-normal" variant={reference() === "drums" ? "secondary" : "outline"} aria-pressed={reference() === "drums"} disabled={!hasOutput("drums")} onClick={() => changeReference("drums")}>{displayOutputLabel("Drums only", props.job.options)}</Button>
           <Button type="button" class="h-auto min-h-11 max-w-full whitespace-normal" variant={reference() === "drums-vocals" ? "secondary" : "outline"} aria-pressed={reference() === "drums-vocals"} disabled={!hasOutput("drums-vocals")} onClick={() => changeReference("drums-vocals")}>{displayOutputLabel("Drums + Vocals", props.job.options)}</Button>
           <For each={otherReferences()}>{item => <Button type="button" class="h-auto min-h-11 max-w-full whitespace-normal" variant={reference() === item.identity ? "secondary" : "outline"} aria-pressed={reference() === item.identity} onClick={() => changeReference(item.identity)}>{item.display_name}</Button>}</For>
+          <Show when={pendingReference()}><span class="pitch-loading-overlay" role="status"><span class="pitch-loading-spinner" aria-hidden="true" />Loading background audio…</span></Show>
         </div>
   );
   const changeReferencePitch = (delta: number) => {
@@ -900,13 +982,14 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
             <Button type="button" variant="outline" class="min-h-11" disabled={timingLevel() === FULL_TIMING_LEVEL} onClick={() => changeTimingLevel((timingLevel() + 1) as TimingHintLevel)}>More hints</Button>
           </Show>
           <Button type="button" variant="outline" aria-label="Back 5 seconds" title="Back 5 seconds" disabled={learningBlocked()} onClick={() => skipMedia(-5)}>−5 s</Button>
-          <Button type="button" variant="outline" aria-label={nativePaused() ? "Play" : "Pause"} disabled={!referenceUrl() || learningBlocked()} onClick={togglePlayback}>
-            <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true">
+          <Button type="button" variant="outline" aria-label={nativePaused() ? "Play" : "Pause"} aria-busy={playbackLoading() || timingStarting()} disabled={!referenceUrl() || learningBlocked()} onClick={togglePlayback}>
+            <Show when={playbackLoading() || timingStarting()} fallback={<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true">
               <Show when={nativePaused()} fallback={<><rect x="6" y="4" width="4" height="16" /><rect x="14" y="4" width="4" height="16" /></>}>
                 <path d="M7 3v18l15-9z" />
               </Show>
-            </svg>
+            </svg>}><span class="pitch-loading-spinner" aria-hidden="true" /></Show>
           </Button>
+          <span class="sr-only" role="status">{playbackLoading() || timingStarting() ? "Loading playback" : ""}</span>
           <Button type="button" variant="outline" aria-label="Forward 5 seconds" title="Forward 5 seconds" disabled={learningBlocked()} onClick={() => skipMedia(5)}>+5 s</Button>
           <Show when={!control.fullscreen}>
             <Button type="button" variant="outline" aria-label="Raise reference pitch one semitone" title="Raise displayed reference pitch one semitone; backing audio is unchanged" disabled={referenceShift() >= shiftBounds().max} onClick={() => changeReferencePitch(1)}>+1 ♫</Button>
@@ -937,8 +1020,7 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
     <section id="karaoke" class="pitch-view" aria-label="Karaoke with pitches" tabIndex={-1} inert={Boolean(karaokeFullscreen())}
       onKeyDown={event => { if (event.target === event.currentTarget) togglePlaybackKey(event); }}>
       <div class="pitch-heading">
-        <h3 class="text-base font-semibold"><OutputIcon label="Karaoke with pitches" identity="karaoke" /> Karaoke with pitches</h3>
-        <a href={pitchDownloadUrl(props.job.id, props.job.result_revision)} download="" class="text-sm font-medium text-primary hover:underline">Download pitch JSON</a>
+        <h3 class="inline-flex items-center gap-2 text-base font-semibold"><OutputIcon label="Karaoke with pitches" identity="karaoke" /> Karaoke with pitches</h3>
       </div>
       <p class="text-sm text-muted-foreground">Pitch: {analysis().pitch_shift_semitones >= 0 ? "+" : ""}{analysis().pitch_shift_semitones} semitones · Tempo: {analysis().tempo_percent}%</p>
       <div class="pitch-controls">
@@ -957,9 +1039,8 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
           </label>
           <Button type="button" variant="outline" aria-label="Zoom in melody" disabled={zoom() >= MAX_ZOOM} onClick={() => changeZoom(zoom() + ZOOM_STEP)}>+</Button>
         </div>
-        <label class="pitch-follow"><input type="checkbox" checked={follow()} onChange={event => setFollow(event.currentTarget.checked)} /> Follow playback</label>
+        <label class="pitch-follow"><input type="checkbox" checked={follow()} onChange={event => { setFollow(event.currentTarget.checked); cancelVerticalFollow(); if (event.currentTarget.checked) setVerticalBrowsing(false); }} /> Follow playback</label>
       </div>
-      <p class="text-sm">Reference audio: <strong>{referenceLabel()}</strong>.</p>
       <details>
         <summary>Playback details</summary>
         <Show when={!hasOutput("instruments") || !hasOutput("drums") || !hasOutput("drums-vocals")}>
@@ -971,7 +1052,6 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
         <Show when={activeSourceClock() && analysis().tempo_percent !== 100}>
           <p class="text-xs text-muted-foreground">Original-speed playback uses its original clock, mapped to the output timeline. Select Just vocals for matching transformed playback when available.</p>
         </Show>
-        <p class="text-xs text-muted-foreground">Microphone capture and analysis add a small delay.</p>
       </details>
       <Show when={!hasVocals()}>
         <Show when={props.job.has_original} fallback={<p class="text-xs text-muted-foreground">The original audio is unavailable, so cached vocals cannot be recovered.</p>}>
@@ -1135,8 +1215,9 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
         <TransportControls />
         <p class="pitch-follow-status" role="status">
           <Show when={follow() && browsing()}>Auto-follow paused while browsing. Scroll back to the playhead to resume.</Show>
+          <Show when={follow() && verticalBrowsing() && !browsing()}>Vertical auto-follow paused while browsing.</Show>
         </p>
-        <Show when={browsing() || !follow()}>
+        <Show when={browsing() || verticalBrowsing() || !follow()}>
           <Button type="button" class="min-h-11" variant="outline" aria-label="Resume timeline auto-follow" onClick={resumeFollow}>Resume auto-follow</Button>
         </Show>
         <Show when={playbackError()}><p role="alert" class="text-sm text-destructive">{playbackError()}</p></Show>
@@ -1171,17 +1252,21 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
             }}
             onPlay={event => {
               if (event.currentTarget !== audio) return;
+              setPlaybackLoading(true);
               if (pending?.phase === "playing") cancelReference(false);
               startPlaybackClock();
             }}
-            onPlaying={event => { if (event.currentTarget === audio) mediaAdvancing = true; }}
-            onWaiting={event => { if (event.currentTarget === audio) { mediaAdvancing = false; trace.break(); } }}
-            onPause={event => { if (event.currentTarget === audio) stopPlaybackClock(); }}
-            onEnded={event => { if (event.currentTarget === audio) stopPlaybackClock(); }}
-            onEmptied={event => { if (event.currentTarget === audio) stopPlaybackClock(); }}
+            onPlaying={event => { if (event.currentTarget === audio) { mediaAdvancing = true; setPlaybackLoading(false); } }}
+            onWaiting={event => { if (event.currentTarget === audio) { mediaAdvancing = false; if (!audio.paused) setPlaybackLoading(true); trace.break(); } }}
+            onPause={event => { if (event.currentTarget === audio) { playAttempt++; setPlaybackLoading(false); setTimingStarting(false); cancelVerticalFollow(); stopPlaybackClock(); } }}
+            onEnded={event => { if (event.currentTarget === audio) { playAttempt++; setPlaybackLoading(false); setTimingStarting(false); cancelVerticalFollow(); stopPlaybackClock(); } }}
+            onEmptied={event => { if (event.currentTarget === audio) { playAttempt++; setPlaybackLoading(false); setTimingStarting(false); cancelVerticalFollow(); stopPlaybackClock(); } }}
             onError={event => {
               if (event.currentTarget !== slots[index]) return;
               if (event.currentTarget === audio) {
+                playAttempt++;
+                setTimingStarting(false);
+                setPlaybackLoading(false);
                 stopPlaybackClock();
                 setPlaybackError(audio.error?.message || "This reference audio could not be played.");
               } else if (pending?.slot === index) referenceFailed(pending, new Error(event.currentTarget.error?.message || "This reference audio could not be played."));

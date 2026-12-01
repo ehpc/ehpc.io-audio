@@ -22,6 +22,13 @@ const statusLabel = (operation: SongRegeneration) => {
   if (operation.status === "running") return "Regenerating";
   return operation.status === "done" ? "Completed" : "Failed";
 };
+const orderedSongs = (songs: AdminCacheSong[]) => {
+  const active: AdminCacheSong[] = [];
+  const deleted: AdminCacheSong[] = [];
+  for (const song of songs) (song.deleted === true ? deleted : active).push(song);
+  return [...active, ...deleted];
+};
+
 const bytes = (value: number) => value < 1024 ? `${value} B` : value < 1024 * 1024
   ? `${(value / 1024).toFixed(1)} KiB` : `${(value / (1024 * 1024)).toFixed(1)} MiB`;
 
@@ -183,12 +190,12 @@ const AdminCacheView: Component = () => {
           <Button type="button" variant="outline" class="min-h-11" disabled={blocked()} onClick={() => setTarget({ all: true, label: `all reusable cache (${data.songs.length} listed songs and any unattributed data)` })}>Clear all cache</Button>
         </div>
         <Show when={data.songs.length} fallback={<p class="text-sm text-muted-foreground">No cached songs.</p>}>
-          <ul class="space-y-2"><For each={data.songs}>{song => <li>
+          <ul class="space-y-2"><For each={orderedSongs(data.songs)}>{song => <li>
             <Card><CardContent class="flex flex-wrap items-center gap-3 p-3">
               <label class="flex min-w-0 flex-1 cursor-pointer items-center gap-3">
                 <input type="checkbox" class="h-5 w-5 shrink-0 accent-primary" checked={selected().includes(song.id)} disabled={regenerationBlocked()}
                   onChange={(event) => setSelected(current => event.currentTarget.checked ? [...current, song.id] : current.filter(id => id !== song.id))} />
-                <span class="min-w-0 break-words"><span class="block font-medium">{song.title ?? "Untitled audio"}</span><span class="block text-sm text-muted-foreground">{song.artist ?? "Unknown artist"} · {bytes(song.bytes)}</span></span>
+                <span class="min-w-0 break-words"><span class="flex flex-wrap items-center gap-2 font-medium"><span>{song.title ?? "Untitled audio"}</span><Show when={song.deleted === true}><span title="No longer in any user library" class="rounded bg-muted px-2 py-0.5 text-xs font-semibold text-muted-foreground">Deleted</span></Show></span><span class="block text-sm text-muted-foreground">{song.artist ?? "Unknown artist"} · {bytes(song.bytes)}</span></span>
               </label>
               <div class="flex flex-wrap gap-2">
                 <Button type="button" variant="outline" size="sm" class="min-h-11" disabled={regenerationBlocked() || !song.regenerable || song.matched_jobs === 0} onClick={() => openRegeneration([song])} aria-label={`Regenerate ${song.title ?? "Untitled audio"}`}>Regenerate</Button>

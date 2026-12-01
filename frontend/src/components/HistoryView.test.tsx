@@ -140,10 +140,10 @@ describe("HistoryView results", () => {
     expect(screen.getByRole("link", { name: "Download original" })).toHaveAttribute("href", "/api/jobs/101/original");
   });
 
-  it("selects a history track from its title and updates the result heading once", async () => {
+  it("selects a history track from its title and updates its results", async () => {
     const [selected, setSelected] = createSignal<SongSummary | null>(null);
     const onSelect = vi.fn((item: SongSummary) => setSelected(item));
-    const jobs = [urlJob({ id: 11, title: "First Song" }), urlJob({ id: 12, title: "Second Song" })];
+    const jobs = [urlJob({ id: 11, title: "First Song", original_work_id: 111 }), urlJob({ id: 12, title: "Second Song", original_work_id: 112 })];
     render(() => <>
       <Show when={selected()}>{item => <ResultsView detail={detail(item())} onReset={() => setSelected(null)} refreshToken={0} onStaleDetail={vi.fn()} />}</Show>
       <HistoryView jobs={jobs} sort="usage" onSortChange={vi.fn()} onSelect={onSelect} onDeleted={vi.fn()} />
@@ -153,17 +153,14 @@ describe("HistoryView results", () => {
     firstTitle.focus();
     await userEvent.keyboard("{Enter}");
     expect(onSelect).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("heading", { level: 2, name: "First Song" })).toBeVisible();
-    expect(screen.getAllByText("First Song")).toHaveLength(2);
+    expect(screen.getByRole("link", { name: "Download original" })).toHaveAttribute("href", "/api/jobs/111/original");
 
     const secondTitle = screen.getByRole("button", { name: "Second Song", exact: true });
     const secondRow = secondTitle.closest('[role="listitem"]');
     expect(secondRow).not.toBeNull();
     await userEvent.click(secondRow!);
     expect(onSelect).toHaveBeenCalledTimes(2);
-    expect(screen.getByRole("heading", { level: 2, name: "Second Song" })).toBeVisible();
-    expect(screen.queryByRole("heading", { level: 2, name: "First Song" })).not.toBeInTheDocument();
-    expect(screen.getAllByText("Second Song")).toHaveLength(2);
+    expect(screen.getByRole("link", { name: "Download original" })).toHaveAttribute("href", "/api/jobs/112/original");
   });
 
   it("omits the original download when no original is available", () => {

@@ -132,6 +132,57 @@ for (const viewport of [
   });
 }
 
+for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 1000 }]) {
+  test(`reload selects top history and presents song actions ${viewport.width}`, async ({ page }, info) => {
+    await page.setViewportSize(viewport);
+    const identity = await (await page.request.get('/api/auth/me')).json() as { id: string };
+    const fixture = JSON.parse(await readFile(resolve(process.env.E2E_REPO_ROOT!, 'frontend/e2e/fixtures/pitch-visual-window.json'), 'utf8')) as { pitch: unknown };
+    const title = 'A long frequently played song title that remains visible beside its available actions';
+    const ids: number[] = [];
+    try {
+      for (const [name, source] of [[title, 'top-history.wav'], ['Newer current song', 'latest-current.wav']]) {
+        const id = Number(execFileSync('uv', ['run', 'python', '-c', insertLibraryTrack, identity.id, name, source, JSON.stringify(fixture.pitch)], {
+          cwd: process.env.E2E_REPO_ROOT!, env: { ...process.env, DATA_DIR: process.env.E2E_DATA_DIR! }, encoding: 'utf8',
+        }).trim());
+        ids.push(id);
+      }
+      execFileSync('uv', ['run', 'python', '-c', String.raw`
+import sys
+from backend import db
+with db._session() as connection:
+ connection.execute('UPDATE library_songs SET open_count=7 WHERE id=? AND session_id=?', (int(sys.argv[1]),sys.argv[2]))
+`, String(ids[0]), identity.id], { cwd: process.env.E2E_REPO_ROOT!, env: { ...process.env, DATA_DIR: process.env.E2E_DATA_DIR! } });
+      const current = await (await page.request.get('/api/songs/current')).json() as { id: number };
+      expect(current.id).toBe(ids[1]);
+      await page.goto('/');
+      const heading = page.getByRole('heading', { name: title, exact: true });
+      await expect(heading).toBeVisible();
+      await page.reload();
+      await expect(heading).toBeVisible();
+      const header = heading.locator('..');
+      const add = header.getByRole('button', { name: 'Add outputs', exact: true });
+      await expect(add).toBeVisible();
+      await expect(add).toHaveAttribute('title', /existing results/);
+      expect(await header.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await header.screenshot({ path: info.outputPath(`history-default-heading-${viewport.width}.png`), animations: 'disabled' });
+      await expect.soft(header).toHaveScreenshot(`history-default-heading-${viewport.width}.png`);
+      if (viewport.width < 1000) await page.getByRole('button', { name: 'Library', exact: true }).click();
+      const history = page.getByRole('region', { name: 'History', exact: true });
+      await expect(history.getByRole('button', { name: title, exact: true })).toHaveAttribute('aria-current', 'true');
+      if (viewport.width < 1000) await page.getByRole('button', { name: 'Close library', exact: true }).click();
+      const songs = await (await page.request.get('/api/songs?sort=usage')).json() as { id: number; open_count: number }[];
+      expect(songs.find(song => song.id === ids[0])?.open_count).toBe(7);
+      await add.click();
+      await expect(page.getByText(`Adding outputs to ${title}`)).toBeVisible();
+    } finally {
+      for (const id of ids) expect([204, 404]).toContain((await page.request.delete(`/api/songs/${id}`, {
+        headers: { Origin: process.env.E2E_BASE_URL! },
+      })).status());
+    }
+  });
+}
+
 const longSidebarTitle = 'A Deliberately Long Song Title That Must Stay Inside Its Sidebar Item Box';
 for (const viewport of [
   { name: 'narrow', width: 320, height: 844, isMobile: true },

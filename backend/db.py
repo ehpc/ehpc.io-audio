@@ -1166,6 +1166,31 @@ def set_original_key(job_id: int, original_key: str | None) -> None:
         )
 
 
+class ActiveLibraryDigests(TypedDict):
+    digests: set[str]
+    unresolved: bool
+
+
+def active_library_source_digests() -> ActiveLibraryDigests:
+    """Return active source digests and whether unresolved library sources exist."""
+    with _session() as conn:
+        conn.execute("BEGIN")
+        rows = conn.execute(
+            "SELECT DISTINCT source.identity FROM library_song_sources AS source "
+            "JOIN library_songs AS song ON song.id=source.song_id "
+            "WHERE source.kind='sha256'"
+        ).fetchall()
+        unresolved = (
+            conn.execute(
+                "SELECT 1 FROM library_songs AS song "
+                "WHERE NOT EXISTS (SELECT 1 FROM library_song_sources AS source "
+                "WHERE source.song_id=song.id AND source.kind='sha256') LIMIT 1"
+            ).fetchone()
+            is not None
+        )
+        return {"digests": {row["identity"] for row in rows}, "unresolved": unresolved}
+
+
 def get_job(job_id: int) -> JobRecord | None:
     with _session() as conn:
         row = conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()

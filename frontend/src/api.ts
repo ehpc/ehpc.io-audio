@@ -410,7 +410,10 @@ export interface AdminCacheSong {
   regenerable: boolean;
   matched_jobs: number;
   unavailable_reason: string | null;
+  /** `true` when no owner's library holds this source; null when unresolved. */
+  deleted: boolean | null;
 }
+
 
 export interface AdminCache {
   songs: AdminCacheSong[];

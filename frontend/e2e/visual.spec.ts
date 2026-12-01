@@ -653,11 +653,12 @@ for (const viewport of [mobile, desktop]) {
     const player = view.locator('audio[controls]');
     // Exercise the real HTTP source; native control paint is browser-owned.
     await player.evaluate(element => {
-      element.preload = 'auto';
-      element.load();
+      const audio = element as HTMLAudioElement;
+      audio.preload = 'auto';
+      audio.load();
     });
-    await expect.poll(() => player.evaluate(element => Number.isFinite(element.duration)
-      && element.seekable.length > 0)).toBe(true);
+    await expect.poll(() => player.evaluate(element => Number.isFinite((element as HTMLAudioElement).duration)
+      && (element as HTMLAudioElement).seekable.length > 0)).toBe(true);
     const payload = await (await page.request.get(`/api/jobs/${id}/pitch`)).json() as PitchAnalysisDTO;
     const acquaintanceIndex = payload.words.findIndex(word => word.text === 'acquaintance');
     const noteIndex = payload.tracks[0].notes.findIndex(note => note.word_indices.includes(acquaintanceIndex));
@@ -665,7 +666,7 @@ for (const viewport of [mobile, desktop]) {
     await note.scrollIntoViewIfNeeded();
     await note.click();
     await expect(view.locator('.pitch-selection')).toContainText('acquaintance');
-    await expect.poll(() => player.evaluate(element => !element.seeking && element.readyState >= 4)).toBe(true);
+    await expect.poll(() => player.evaluate(element => !(element as HTMLAudioElement).seeking && (element as HTMLAudioElement).readyState >= 4)).toBe(true);
     await page.mouse.move(0, 0);
     await page.evaluate(() => document.fonts.ready);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -700,10 +701,11 @@ for (const viewport of [mobile, desktop]) {
     await note.scrollIntoViewIfNeeded();
     const guideToggle = view.getByRole('button', { name: 'Octave guides', exact: true });
     await expect(guideToggle).toHaveAttribute('aria-pressed', 'false');
-    const beforeGuides = await player.evaluate(element => ({
-      time: element.currentTime, rate: element.playbackRate, source: element.currentSrc,
-      paused: element.paused, seeking: element.seeking,
-    }));
+    const beforeGuides = await player.evaluate(element => {
+      const audio = element as HTMLAudioElement;
+      return { time: audio.currentTime, rate: audio.playbackRate, source: audio.currentSrc,
+        paused: audio.paused, seeking: audio.seeking };
+    });
     expect(beforeGuides.paused).toBe(true);
     expect(beforeGuides.seeking).toBe(false);
     await player.evaluate(element => {
@@ -775,11 +777,11 @@ for (const viewport of [mobile, desktop]) {
       const view = page.getByRole('region', { name: 'Karaoke with pitches', exact: true });
       await expect(view).toBeVisible();
       const player = view.locator('audio[controls]');
-      await player.evaluate(audio => { audio.preload = 'auto'; audio.load(); });
-      await expect.poll(() => player.evaluate(audio => Number.isFinite(audio.duration) && audio.seekable.length > 0)).toBe(true);
-      expect(new URL(await player.evaluate(audio => audio.currentSrc)).pathname).toBe(`/api/jobs/${jobId}/results/song`);
-      await player.evaluate(audio => { audio.currentTime = 3; });
-      await expect.poll(() => player.evaluate(audio => !audio.seeking && Math.abs(audio.currentTime - 3) < 0.05)).toBe(true);
+      await player.evaluate(element => { const audio = element as HTMLAudioElement; audio.preload = 'auto'; audio.load(); });
+      await expect.poll(() => player.evaluate(element => Number.isFinite((element as HTMLAudioElement).duration) && (element as HTMLAudioElement).seekable.length > 0)).toBe(true);
+      expect(new URL(await player.evaluate(element => (element as HTMLAudioElement).currentSrc)).pathname).toBe(`/api/jobs/${jobId}/results/song`);
+      await player.evaluate(element => { (element as HTMLAudioElement).currentTime = 3; });
+      await expect.poll(() => player.evaluate(element => !(element as HTMLAudioElement).seeking && Math.abs((element as HTMLAudioElement).currentTime - 3) < 0.05)).toBe(true);
       const reader = view.getByLabel('Current karaoke line');
       await expect(reader.getByRole('group', { name: 'Current lyrics' })).toContainText('Quiet river sings');
       await expect(reader.getByRole('group', { name: 'Next lyrics' })).toContainText(`go go don't stop again`);
@@ -815,15 +817,17 @@ for (const viewport of [mobile, desktop]) {
         });
         expect(visible).toBe(true);
       }
-      const mediaBefore = await player.evaluate(audio => ({
-        time: audio.currentTime, source: audio.currentSrc, rate: audio.playbackRate, paused: audio.paused,
-      }));
+      const mediaBefore = await player.evaluate(element => {
+        const audio = element as HTMLAudioElement;
+        return { time: audio.currentTime, source: audio.currentSrc, rate: audio.playbackRate, paused: audio.paused };
+      });
       expect(mediaBefore.paused).toBe(true);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await compare(reader, info, `line-pitch-fallback-${viewport.width}.png`);
-      expect(await player.evaluate(audio => ({
-        time: audio.currentTime, source: audio.currentSrc, rate: audio.playbackRate, paused: audio.paused,
-      }))).toEqual(mediaBefore);
+      expect(await player.evaluate(element => {
+        const audio = element as HTMLAudioElement;
+        return { time: audio.currentTime, source: audio.currentSrc, rate: audio.playbackRate, paused: audio.paused };
+      })).toEqual(mediaBefore);
       await info.attach('line-pitch-fallback-api', {
         body: Buffer.from(JSON.stringify({
           viewport, jobId,
@@ -838,6 +842,109 @@ for (const viewport of [mobile, desktop]) {
         const deleted = await page.request.delete(`/api/songs/${songId}`, { headers: { Origin: process.env.E2E_BASE_URL! } });
         expect(deleted.status()).toBe(204);
       }
+    }
+  });
+}
+
+for (const viewport of [mobile, desktop]) {
+  test(`timeline loading and vertical follow ${viewport.width}`, async ({ page }, info) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize(viewport);
+    await page.goto('/');
+    const source = await readFile(resolve(process.env.E2E_REPO_ROOT!, 'tests/fixtures/auld-lang-syne-full.ogg'));
+    const fixture = JSON.parse(await readFile(resolve(process.env.E2E_REPO_ROOT!, 'frontend/e2e/fixtures/line-pitch-fallback.json'), 'utf8'));
+    fixture.pitch.tracks = [{ label: 'vocals', notes: [
+      { start_s: 2, end_s: 4, midi: 48, frequency_hz: 130.81, confidence: 0.9, word_indices: [] },
+      { start_s: 5, end_s: 7, midi: 80, frequency_hz: 830.61, confidence: 0.9, word_indices: [] },
+      { start_s: 15, end_s: 16, midi: 36, frequency_hz: 65.41, confidence: 0.9, word_indices: [] },
+    ] }];
+    const response = await page.request.post('/api/jobs', { headers: { Origin: process.env.E2E_BASE_URL! }, multipart: {
+      file: { name: 'auld-lang-syne-full.ogg', mimeType: 'audio/ogg', buffer: Buffer.concat([source, randomBytes(16)]) },
+      detect_pitch: 'true', extract_lyrics: 'true', extract_vocals: 'true', pitch_semitones: '0', tempo_percent: '100',
+    } });
+    expect(response.ok()).toBe(true);
+    const { work_id: jobId, song_id: songId } = await response.json() as { work_id: number; song_id: number };
+    const { promise: delayed, resolve: release } = Promise.withResolvers<void>();
+    const { promise: delayedSong, resolve: releaseSong } = Promise.withResolvers<void>();
+    try {
+      execFileSync('uv', ['run', 'python', '-c', publishTimeline, String(jobId)], {
+        cwd: process.env.E2E_REPO_ROOT!, input: JSON.stringify({ ...fixture, playback_labels: ['song', 'vocals'] }),
+        env: { ...process.env, DATA_DIR: process.env.E2E_DATA_DIR! },
+      });
+      await page.reload();
+      const view = page.getByRole('region', { name: 'Karaoke with pitches', exact: true });
+      await expect(view).toBeVisible();
+      const heading = view.getByRole('heading', { name: 'Karaoke with pitches' });
+      const alignment = await heading.evaluate(node => {
+        const icon = node.querySelector('svg')!.getBoundingClientRect(), box = node.getBoundingClientRect();
+        return Math.abs((icon.top + icon.bottom) / 2 - (box.top + box.bottom) / 2);
+      });
+      expect(alignment).toBeLessThan(2);
+      await page.route(`**/api/jobs/${jobId}/results/song?*`, async route => { await delayedSong; await route.continue(); });
+      const transport = view.getByRole('group', { name: 'Timeline playback' });
+      const controlGeometry = () => transport.evaluate(group => {
+        const origin = group.getBoundingClientRect();
+        return [...group.querySelectorAll('button')].map(button => {
+          const box = button.getBoundingClientRect();
+          return [box.left - origin.left, box.top - origin.top, box.width, box.height];
+        });
+      });
+      const initialGeometry = await controlGeometry();
+      await transport.getByRole('button', { name: 'Play', exact: true }).click();
+      await expect(transport.getByRole('button', { name: /^(Play|Pause)$/ })).toHaveAttribute('aria-busy', 'true');
+      expect(await controlGeometry()).toEqual(initialGeometry);
+      await view.screenshot({ path: info.outputPath(`play-loading-${viewport.width}.png`), animations: 'disabled' });
+      await compare(transport, info, `timeline-play-loading-${viewport.width}.png`);
+      releaseSong();
+      await expect(transport.getByRole('button', { name: 'Pause', exact: true })).toHaveAttribute('aria-busy', 'false');
+      expect(await controlGeometry()).toEqual(initialGeometry);
+      await transport.getByRole('button', { name: 'Pause', exact: true }).click();
+      await page.route(`**/api/jobs/${jobId}/results/vocals?*`, async route => { await delayed; await route.continue(); });
+      const backgrounds = view.getByRole('group', { name: 'Pitch background audio' });
+      await backgrounds.getByRole('button', { name: 'Just vocals', exact: true }).click();
+      await expect(backgrounds).toHaveAttribute('aria-busy', 'true');
+      await expect(backgrounds.getByRole('status')).toBeVisible();
+      await view.screenshot({ path: info.outputPath(`loading-${viewport.width}.png`), animations: 'disabled' });
+      await compare(backgrounds, info, `timeline-background-loading-${viewport.width}.png`);
+      release();
+      await expect(backgrounds).toHaveAttribute('aria-busy', 'false');
+      await expect(backgrounds.getByRole('button', { name: 'Just vocals', exact: true })).toHaveAttribute('aria-pressed', 'true');
+      const player = view.locator('audio[controls]');
+      const timeline = view.getByRole('region', { name: 'Scrollable vocal melody timeline' });
+      await timeline.evaluate(element => {
+        (element as HTMLElement & { samples: number[] }).samples = [];
+        element.addEventListener('scroll', () => (element as HTMLElement & { samples: number[] }).samples.push(element.scrollTop));
+      });
+      await player.evaluate(element => { (element as HTMLAudioElement).currentTime = 5.5; element.dispatchEvent(new Event('timeupdate')); });
+      await expect.poll(() => timeline.evaluate(element => new Set((element as HTMLElement & { samples: number[] }).samples).size)).toBeGreaterThan(2);
+      const high = timeline.locator('.pitch-note[data-note="G#5"]');
+      await expect.poll(() => high.evaluate(element => {
+        const box = element.getBoundingClientRect(), scroller = element.closest('.pitch-viewport')!;
+        const top = scroller.querySelector('.pitch-ruler')!.getBoundingClientRect().bottom;
+        const bottom = scroller.querySelector('.pitch-lines, .pitch-words')!.getBoundingClientRect().top;
+        return box.top >= top && box.bottom <= bottom;
+      })).toBe(true);
+      await expect(view.getByRole('button', { name: 'Resume timeline auto-follow' })).toHaveCount(0);
+      await timeline.screenshot({ path: info.outputPath(`vertical-follow-${viewport.width}.png`), animations: 'disabled' });
+      await view.getByRole('checkbox', { name: 'Follow playback' }).uncheck();
+      const off = await timeline.evaluate(element => element.scrollTop);
+      await player.evaluate(element => { (element as HTMLAudioElement).currentTime = 2.5; element.dispatchEvent(new Event('timeupdate')); });
+      await page.waitForTimeout(350);
+      expect(await timeline.evaluate(element => element.scrollTop)).toBe(off);
+      await view.getByRole('button', { name: 'Resume timeline auto-follow' }).click();
+      await expect.poll(() => timeline.evaluate(element => element.scrollTop)).not.toBe(off);
+      await timeline.hover();
+      await page.mouse.wheel(0, 500);
+      await expect(view.getByRole('button', { name: 'Resume timeline auto-follow' })).toBeVisible();
+      const manual = await timeline.evaluate(element => element.scrollTop);
+      await player.evaluate(element => { (element as HTMLAudioElement).currentTime = 5.5; element.dispatchEvent(new Event('timeupdate')); });
+      await page.waitForTimeout(350);
+      expect(await timeline.evaluate(element => element.scrollTop)).toBe(manual);
+    } finally {
+      release();
+      releaseSong();
+      await page.goto('about:blank');
+      expect((await page.request.delete(`/api/songs/${songId}`, { headers: { Origin: process.env.E2E_BASE_URL! } })).status()).toBe(204);
     }
   });
 }
@@ -896,10 +1003,10 @@ for (const viewport of [mobile, desktop]) {
     await page.reload();
     const view = page.getByRole('region', { name: 'Karaoke with pitches', exact: true });
     const player = view.locator('audio[controls]');
-    await player.evaluate(audio => { audio.preload = 'auto'; audio.load(); });
-    await expect.poll(() => player.evaluate(audio => Number.isFinite(audio.duration) && audio.seekable.length > 0)).toBe(true);
-    await player.evaluate(audio => { audio.pause(); audio.currentTime = 5.625; });
-    await expect.poll(() => player.evaluate(audio => !audio.seeking && audio.paused && Math.abs(audio.currentTime - 5.625) < 0.05)).toBe(true);
+    await player.evaluate(element => { const audio = element as HTMLAudioElement; audio.preload = 'auto'; audio.load(); });
+    await expect.poll(() => player.evaluate(element => Number.isFinite((element as HTMLAudioElement).duration) && (element as HTMLAudioElement).seekable.length > 0)).toBe(true);
+    await player.evaluate(element => { const audio = element as HTMLAudioElement; audio.pause(); audio.currentTime = 5.625; });
+    await expect.poll(() => player.evaluate(element => { const audio = element as HTMLAudioElement; return !audio.seeking && audio.paused && Math.abs(audio.currentTime - 5.625) < 0.05; })).toBe(true);
     const reader = view.getByLabel('Current karaoke line');
     await expect(reader.locator('.timeline-karaoke-pitches')).toHaveCount(0);
     await reader.screenshot({ path: info.outputPath(`karaoke-lyrics-only-${viewport.width}-actual.png`), animations: 'disabled', caret: 'hide', scale: 'css' });
@@ -924,8 +1031,8 @@ for (const viewport of [mobile, desktop]) {
     await view.getByRole('button', { name: 'Lyrics learning mode', exact: true }).click();
     const singing = page.getByRole('dialog', { name: 'Lyrics learning mode', exact: true });
     await expect(singing).toBeVisible();
-    await expect.poll(() => player.evaluate(audio => new URL(audio.currentSrc).pathname)).toContain('/results/instruments');
-    await expect.poll(() => player.evaluate(audio => audio.paused && !audio.seeking)).toBe(true);
+    await expect.poll(() => player.evaluate(element => new URL((element as HTMLAudioElement).currentSrc).pathname)).toContain('/results/instruments');
+    await expect.poll(() => player.evaluate(element => (element as HTMLAudioElement).paused && !(element as HTMLAudioElement).seeking)).toBe(true);
     const less = singing.getByRole('button', { name: 'Less hints', exact: true });
     await less.click();
     await less.click();

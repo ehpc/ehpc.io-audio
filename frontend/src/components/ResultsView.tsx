@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, Show, type Component } from "solid-js";
 import type { JobDTO, SongDetail, SongOutputRef, SongVariant } from "~/api";
-import { getJob, jobLabel, originalUrl, playbackUrl, resultUrl } from "~/api";
+import { getJob, originalUrl, playbackUrl, resultUrl } from "~/api";
 import { Button } from "~/components/button";
 import { Card, CardContent, CardHeader, CardTitle } from "~/components/card";
 import AudioMetadata from "~/components/AudioMetadata";
@@ -133,7 +133,6 @@ const ResultsView: Component<{ detail: SongDetail; onReset: () => void; scrollRe
     });
   });
   return <div ref={container} class="results-panel space-y-6 pb-4">
-    <h2 class="break-words text-lg font-semibold [overflow-wrap:anywhere]">{jobLabel(props.detail.summary)}</h2>
     <Show when={karaokeJob()}>{job => <AudioMetadata job={job()} />}</Show>
     <Show when={!karaokeJob() && (sourceKey() || work(props.detail.summary.original_work_id, undefined))}>
       <p class="text-xs text-muted-foreground">Original key: {sourceKey() ?? "Undetermined"}<KeyNotes musicalKey={sourceKey()} /></p>
