@@ -534,11 +534,13 @@ for (const viewport of [
       const rectGeometry = (item: Locator) => item.locator('rect').evaluate(rect => {
         const box = (rect as SVGRectElement).getBBox();
         const client = rect.getBoundingClientRect();
-        const viewportTop = rect.closest('.pitch-viewport')!.getBoundingClientRect().top;
+        const viewport = rect.closest('.pitch-viewport')!;
+        const viewportTop = viewport.getBoundingClientRect().top;
         return {
           x: box.x, y: box.y, width: box.width, height: box.height,
           svgCenterY: box.y + box.height / 2,
           centerY: client.top + client.height / 2 - viewportTop,
+          contentCenterY: client.top + client.height / 2 - viewportTop + viewport.scrollTop,
         };
       });
       const axisCenter = async (name: string) => {
@@ -620,12 +622,25 @@ for (const viewport of [
       await expect(lyricPitch).toContainText('F#4');
       await expect(view.getByRole('button', { name: 'Piano F#4', exact: true })).toHaveAttribute('aria-pressed', 'true');
       expect(await activePiano()).toEqual(['Piano F#4']);
+      await timeline.evaluate(element => new Promise<void>((resolve, reject) => {
+        let previous = element.scrollTop;
+        let stableFrames = 0;
+        let frames = 0;
+        const sample = () => {
+          stableFrames = Math.abs(element.scrollTop - previous) < 0.01 ? stableFrames + 1 : 0;
+          previous = element.scrollTop;
+          if (stableFrames >= 12) resolve();
+          else if (++frames >= 240) reject(new Error('Pitch viewport did not settle'));
+          else requestAnimationFrame(sample);
+        };
+        requestAnimationFrame(sample);
+      }));
       const primaryAfterShift = await rectGeometry(note);
       expect(primaryAfterShift.x).toBe(primaryBefore.x);
       expect(primaryAfterShift.width).toBe(primaryBefore.width);
       expect(primaryAfterShift.y).toBeLessThan(primaryBefore.y);
-      expect(primaryAfterGuides.centerY - primaryAfterShift.centerY).toBeCloseTo(semitoneHeight, 1);
-      expect(primaryAfterShift.centerY).toBeLessThan(primaryAfterGuides.centerY);
+      expect(primaryAfterGuides.contentCenterY - primaryAfterShift.contentCenterY).toBeCloseTo(semitoneHeight, 1);
+      expect(primaryAfterShift.contentCenterY).toBeLessThan(primaryAfterGuides.contentCenterY);
       const shiftedLow = await readGuide('F#3');
       const shiftedHigh = await readGuide('F#5');
       expect(shiftedLow.x).toBe(primaryAfterShift.x);
@@ -637,7 +652,7 @@ for (const viewport of [
       expect(Math.abs((shiftedLow.svgCenterY - primaryAfterShift.svgCenterY) - (primaryAfterShift.svgCenterY - shiftedHigh.svgCenterY))).toBeLessThan(1);
       expect(Math.abs((shiftedLow.centerY - primaryAfterShift.centerY) - 12 * semitoneHeight)).toBeLessThan(1);
       expect(Math.abs((primaryAfterShift.centerY - shiftedHigh.centerY) - 12 * semitoneHeight)).toBeLessThan(1);
-      expect(await timeline.evaluate(element => element.scrollTop)).toBe(verticalScroll);
+      await expect(follow).toBeChecked();
       const captureGuide = async (name: string) => {
         const guide = guideLayer.locator(`g[data-note="${name}"]`).first();
         await timeline.scrollIntoViewIfNeeded();

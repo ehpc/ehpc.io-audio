@@ -19,7 +19,7 @@ job=db.get_job(int(sys.argv[1]))
 assert job is not None and job.status == 'queued' and job.modal_call_id is None
 transcript,analysis=document_fixture(3)
 db.mark_done(int(sys.argv[1]),[],transcript,pitch_to_json(analysis))
-db.set_title(int(sys.argv[1]),'Synthetic [ODT]')
+db.set_title(int(sys.argv[1]),sys.argv[2])
 db.set_original_key(int(sys.argv[1]),'C major')
 `;
 const inspect = String.raw`
@@ -42,6 +42,7 @@ for (const width of [1440, 390]) {
     expect(process.env.QUEUE_CONCURRENCY).toBe('0');
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await page.setViewportSize({ width, height: 900 });
+    const title = `Synthetic [ODT] ${width}`;
     await page.goto('/');
     const source = await readFile(resolve(process.env.E2E_FIXTURE_DIR!, 'tone-fixture.wav'));
     const response = await page.request.post('/api/jobs', { headers: { Origin: process.env.E2E_BASE_URL! }, multipart: {
@@ -49,10 +50,13 @@ for (const width of [1440, 390]) {
     } });
     expect(response.ok()).toBe(true);
     const id = (await response.json()).work_id as number;
-    execFileSync('uv', ['run', 'python', '-c', publish, String(id)], {
+    execFileSync('uv', ['run', 'python', '-c', publish, String(id), title], {
       cwd: process.env.E2E_REPO_ROOT!, env: { ...process.env, DATA_DIR: process.env.E2E_DATA_DIR! },
     });
     await page.reload();
+    if (width < 1000) await page.getByRole('button', { name: 'Library', exact: true }).click();
+    await page.getByRole('region', { name: 'History', exact: true }).getByRole('button', { name: title, exact: true }).click();
+    await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
     const job = await (await page.request.get(`/api/jobs/${id}`)).json() as JobDTO;
     const view = page.getByRole('region', { name: 'Lyrics with pitches', exact: true }).first();
     const text = view.getByRole('region', { name: 'Aligned pitch and lyric text' });
@@ -66,7 +70,7 @@ for (const width of [1440, 390]) {
       const pending = page.waitForEvent('download');
       await view.getByRole('link', { name: 'Download lyrics with pitches ODT', exact: true }).click();
       const download = await pending;
-      expect(download.suggestedFilename()).toBe(`Synthetic [ODT] - ${track.label} - lyrics-with-pitches.odt`);
+      expect(download.suggestedFilename()).toBe(`${title} - ${track.label} - lyrics-with-pitches.odt`);
       const path = info.outputPath(`${track.label}.odt`);
       await download.saveAs(path);
       const decoded = JSON.parse(execFileSync('uv', ['run', 'python', '-c', inspect, path], { cwd: process.env.E2E_REPO_ROOT!, encoding: 'utf8' }));
@@ -120,6 +124,7 @@ test('historical karaoke exposes saved pitched lyrics without reprocessing', asy
   expect(process.env.QUEUE_CONCURRENCY).toBe('0');
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.setViewportSize({ width: 390, height: 844 });
+  const title = 'Synthetic historical karaoke [ODT]';
   await page.goto('/');
   const source = await readFile(resolve(process.env.E2E_FIXTURE_DIR!, 'tone-fixture.wav'));
   const response = await page.request.post('/api/jobs', {
@@ -131,10 +136,13 @@ test('historical karaoke exposes saved pitched lyrics without reprocessing', asy
   });
   expect(response.ok()).toBe(true);
   const id = (await response.json()).work_id as number;
-  execFileSync('uv', ['run', 'python', '-c', publish, String(id)], {
+  execFileSync('uv', ['run', 'python', '-c', publish, String(id), title], {
     cwd: process.env.E2E_REPO_ROOT!, env: { ...process.env, DATA_DIR: process.env.E2E_DATA_DIR! },
   });
   await page.reload();
+  await page.getByRole('button', { name: 'Library', exact: true }).click();
+  await page.getByRole('region', { name: 'History', exact: true }).getByRole('button', { name: title, exact: true }).click();
+  await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
   const job = await (await page.request.get(`/api/jobs/${id}`)).json() as JobDTO;
   expect(job.options.extract_pitched_lyrics).toBe(false);
   const view = page.getByRole('region', { name: 'Lyrics with pitches', exact: true }).first();
