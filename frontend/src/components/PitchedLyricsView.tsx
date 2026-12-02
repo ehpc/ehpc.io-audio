@@ -3,7 +3,6 @@ import type { JobDTO } from "~/api";
 import { pitchedLyricsDownloadUrl } from "~/api";
 import LearnLyricsDialog from "~/components/LearnLyricsDialog";
 import { displayOutputLabel } from "~/lib/expectedStems";
-import OutputIcon from "~/components/OutputIcon";
 import CopyLyricsButton from "~/components/CopyLyricsButton";
 
 const PitchedLyricsView: Component<{ job: JobDTO }> = (props) => {
@@ -29,10 +28,6 @@ const PitchedLyricsView: Component<{ job: JobDTO }> = (props) => {
   });
   return (
     <section class="pitched-lyrics-view" aria-label="Lyrics with pitches">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <h3 class="flex items-center gap-2 text-base font-semibold"><OutputIcon kind="pitched-lyrics" label="Lyrics with pitches" />Lyrics with pitches</h3>
-        <CopyLyricsButton text={track()?.text ?? ""} trackLabel={track()?.label} />
-      </div>
       <div class="pitch-controls">
         <label>Vocal stem
           <select aria-label="Pitched lyrics vocal stem" value={track()?.label} onChange={event => setLabel(event.currentTarget.value)}>
@@ -40,6 +35,7 @@ const PitchedLyricsView: Component<{ job: JobDTO }> = (props) => {
           </select>
         </label>
         <LearnLyricsDialog job={props.job} />
+        <CopyLyricsButton text={track()?.text ?? ""} trackLabel={track()?.label} />
         <a href={pitchedLyricsDownloadUrl(props.job.id, track()?.label ?? "", "txt", props.job.result_revision)} download=""
           class="text-sm font-medium text-primary hover:underline">Download lyrics with pitches TXT</a>
         <a href={pitchedLyricsDownloadUrl(props.job.id, track()?.label ?? "", "odt", props.job.result_revision)} download=""

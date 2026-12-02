@@ -358,6 +358,71 @@ test('native playback follows cross-work backgrounds and never carries them into
   await expect(player).not.toHaveAttribute('src', /\/jobs\/9403\//);
 });
 
+for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844 }]) {
+  test(`variant selectors follow output titles at ${viewport.width}px`, async ({ page }, info) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize(viewport);
+    const first = karaokeJob();
+    first.result_revision = 'layout-a';
+    first.pitched_lyrics = [{ label: 'lead', text: 'C4\nSilver', wide_characters: '' }];
+    const second: JobDTO = { ...first, id: 9501, result_revision: 'layout-b',
+      manifest: first.manifest?.map(item => ({ ...item, download_name: item.download_name.replace('pitch+1.25st - tempo125pct', 'pitch+2st - tempo110pct') })),
+      options: { ...first.options, pitch_semitones: 2, tempo_percent: 110 },
+      pitch: { ...first.pitch!, pitch_shift_semitones: 2, tempo_percent: 110 } };
+    await mountFixture(page, first, undefined, undefined, undefined, {
+      variants: [first, second].map(work => ({ ...variantFor(work), pitched_lyrics_work_id: work.id, pitched_lyrics_revision: work.result_revision })), works: [second],
+    });
+    const heading = page.getByRole('heading', { name: 'Karaoke with pitches' });
+    await page.getByRole('link', { name: 'Go to Karaoke' }).click();
+    await expect(page.getByRole('region', { name: 'Karaoke with pitches', exact: true })).toBeFocused();
+    if (viewport.width === 390) {
+      const library = page.getByRole('button', { name: 'Library', exact: true });
+      expect((await heading.boundingBox())!.y).toBeGreaterThanOrEqual((await library.boundingBox())!.y + (await library.boundingBox())!.height);
+    }
+    const picker = page.getByLabel('Karaoke version');
+    const titleBox = (await heading.boundingBox())!;
+    const pickerBox = (await picker.boundingBox())!;
+    expect(pickerBox.y).toBeGreaterThanOrEqual(titleBox.y + titleBox.height);
+    const pitchInfo = page.getByText('Pitch: +1.25 semitones · Tempo: 125%', { exact: true });
+    expect(pickerBox.y + pickerBox.height).toBeLessThanOrEqual((await pitchInfo.boundingBox())!.y);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await heading.scrollIntoViewIfNeeded();
+    await info.attach('karaoke-variant-layout', { body: await page.screenshot(), contentType: 'image/png' });
+    const pitchedTitle = page.getByRole('heading', { name: 'Lyrics with pitches', exact: true });
+    const pitchedPicker = page.getByLabel('Pitched lyrics version');
+    if (viewport.width === 390) {
+      await page.getByRole('link', { name: 'Go to Pitched lyrics' }).click();
+      const libraryBottom = await page.getByRole('button', { name: 'Library', exact: true }).evaluate(node => node.getBoundingClientRect().bottom);
+      expect((await pitchedTitle.boundingBox())!.y).toBeGreaterThanOrEqual(libraryBottom);
+      await page.getByRole('link', { name: 'Go to Audio' }).click();
+      expect((await page.getByRole('heading', { name: 'Original', exact: true }).boundingBox())!.y).toBeGreaterThanOrEqual(libraryBottom);
+    }
+    const pitchedTitleBox = (await pitchedTitle.boundingBox())!;
+    const pitchedPickerBox = (await pitchedPicker.boundingBox())!;
+    const vocalStem = page.getByLabel('Pitched lyrics vocal stem');
+    expect(pitchedPickerBox.y).toBeGreaterThanOrEqual(pitchedTitleBox.y + pitchedTitleBox.height);
+    expect(pitchedPickerBox.y + pitchedPickerBox.height).toBeLessThanOrEqual((await vocalStem.boundingBox())!.y);
+    await pitchedTitle.scrollIntoViewIfNeeded();
+    await info.attach('pitched-lyrics-variant-layout', { body: await page.screenshot(), contentType: 'image/png' });
+    await pitchedPicker.selectOption('2:110');
+    await expect(picker).toHaveValue('1.25:125');
+    await picker.selectOption('2:110');
+    await expect(page.getByRole('region', { name: 'Karaoke with pitches' })).toContainText('Pitch: +2 semitones');
+    const stem = page.getByLabel('vocals version');
+    const stemTitle = page.getByRole('heading', { name: /^vocals / });
+    const stemBox = (await stem.boundingBox())!;
+    const stemTitleBox = (await stemTitle.boundingBox())!;
+    expect(stemBox.y).toBeGreaterThanOrEqual(stemTitleBox.y + stemTitleBox.height);
+    const sourceKey = page.getByText('Source key: C major', { exact: true }).first();
+    expect(stemBox.y + stemBox.height).toBeLessThanOrEqual((await sourceKey.boundingBox())!.y);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await stem.selectOption('2:110');
+    await expect(picker).toHaveValue('2:110');
+    await stemTitle.scrollIntoViewIfNeeded();
+    await info.attach('stem-variant-layout', { body: await page.screenshot(), contentType: 'image/png' });
+  });
+}
+
 
 for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844 }]) {
   test.describe(`karaoke native-media reader ${viewport.width}px`, () => {

@@ -711,7 +711,8 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844
 
       const view = page.getByRole('region', { name: 'Karaoke with pitches', exact: true });
       await expect(view).toBeVisible();
-      await expect.poll(() => view.evaluate(element => Math.abs(element.getBoundingClientRect().top))).toBeLessThan(120);
+      const karaokeTitle = page.getByRole('heading', { name: 'Karaoke with pitches', exact: true });
+      await expect.poll(() => karaokeTitle.evaluate(element => Math.abs(element.getBoundingClientRect().top))).toBeLessThan(120);
       await page.screenshot({ path: info.outputPath('history-selected-karaoke.png'), fullPage: true });
       const results = page.getByRole('heading', { name: jobLabel(completed), exact: true }).locator('../..');
       const pitchedLyrics = results.getByRole('region', { name: 'Lyrics with pitches', exact: true });

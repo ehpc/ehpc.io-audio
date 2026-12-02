@@ -295,8 +295,9 @@ an equivalent in-flight request is shared, while a failed addition leaves
 previous results accessible. Unknown historical provenance is processed through
 the existing cache graph rather than assumed current. Pitch/tempo versions are
 grouped by their exact settings and output identity, including custom mix
-composition and cleanup; each stem has its own variant selector. Karaoke has
-its own setting selector and uses coherent pitch/word timing with compatible
+composition and cleanup; each stem has its own variant selector. Where multiple
+versions exist, selectors appear directly below the Karaoke, Lyrics with pitches,
+or stem title. Karaoke uses coherent pitch/word timing with compatible
 backgrounds from that setting. Playback and downloads use the selected output's
 physical work ID and result revision. The unmodified original remains on the
 source clock; the player converts timing when it is used as a reference.

@@ -30,12 +30,12 @@ const StemCard: Component<{ identity: string; choices: Choice[]; originalKey?: s
         <span class="flex items-center gap-2"><OutputIcon label={choice().output.display_name} identity={props.identity} />{choice().output.display_name}</span>
         <span class="text-xs font-normal text-muted-foreground">{durationLabel(choice().output.manifest.duration_s)} · {(choice().output.manifest.size_bytes / 1048576).toFixed(1)} MB</span>
       </CardTitle>
-      <Show when={props.originalKey}>{key => <p class="text-sm text-muted-foreground">Source key: {key()}</p>}</Show>
       <Show when={props.choices.length > 1} fallback={<p class="text-xs text-muted-foreground">{variantLabel(choice().variant)}</p>}>
         <label>Version <select aria-label={`${choice().output.display_name} version`} value={variantKey(choice().variant)} onChange={event => setSelected(event.currentTarget.value)}>
           <For each={props.choices}>{item => <option value={variantKey(item.variant)}>{variantLabel(item.variant)}</option>}</For>
         </select></label>
       </Show>
+      <Show when={props.originalKey}>{key => <p class="text-sm text-muted-foreground">Source key: {key()}</p>}</Show>
     </CardHeader>
     <CardContent class="space-y-3">
       <audio controls preload="none" class="w-full" src={playbackUrl(url())} />
@@ -129,7 +129,7 @@ const ResultsView: Component<{ detail: SongDetail; onReset: () => void; scrollRe
     consumedScrollToken = request.token;
     queueMicrotask(() => {
       if (!container.isConnected || props.scrollRequest?.token !== request.token) return;
-      (container.querySelector<HTMLElement>("#karaoke") ?? container).scrollIntoView({ behavior: "instant", block: "start" });
+      (container.querySelector<HTMLElement>("#song-karaoke") ?? container).scrollIntoView({ behavior: "instant", block: "start" });
     });
   });
   return <div ref={container} class="results-panel space-y-6 pb-4">
@@ -139,14 +139,20 @@ const ResultsView: Component<{ detail: SongDetail; onReset: () => void; scrollRe
     </Show>
     <Show when={karaokeVariants().length > 0}>
       <section id="song-karaoke" tabIndex={-1}>
-        <Show when={karaokeVariants().length > 1}><label>Karaoke version <select aria-label="Karaoke version" value={variantKey(karaoke()!)} onChange={event => setKaraokeKey(event.currentTarget.value)}><For each={karaokeVariants()}>{variant => <option value={variantKey(variant)}>{variantLabel(variant)}</option>}</For></select></label></Show>
-        <Show when={karaokeJob()} fallback={<Show when={!errors()[cacheKey(karaoke()?.karaoke_work_id, karaoke()?.karaoke_revision)]}><p role="status">Loading karaoke…</p></Show>}>{job => <Card><CardContent class="min-w-0 p-4"><PitchView job={job()} outputs={karaoke()?.outputs ?? []} originalWorkId={props.detail.summary.original_work_id} /></CardContent></Card>}</Show>
+        <Card><CardContent class="min-w-0 space-y-3 p-4">
+          <h3 class="inline-flex items-center gap-2 text-base font-semibold"><OutputIcon label="Karaoke with pitches" identity="karaoke" /> Karaoke with pitches</h3>
+          <Show when={karaokeVariants().length > 1}><label class="block">Karaoke version <select aria-label="Karaoke version" value={variantKey(karaoke()!)} onChange={event => setKaraokeKey(event.currentTarget.value)}><For each={karaokeVariants()}>{variant => <option value={variantKey(variant)}>{variantLabel(variant)}</option>}</For></select></label></Show>
+          <Show when={karaokeJob()} fallback={<Show when={!errors()[cacheKey(karaoke()?.karaoke_work_id, karaoke()?.karaoke_revision)]}><p role="status">Loading karaoke…</p></Show>}>{job => <PitchView job={job()} outputs={karaoke()?.outputs ?? []} originalWorkId={props.detail.summary.original_work_id} />}</Show>
+        </CardContent></Card>
       </section>
     </Show>
     <Show when={pitchedVariants().length > 0}>
       <section id="song-pitched-lyrics" tabIndex={-1}>
-        <Show when={pitchedVariants().length > 1}><label>Lyrics with pitches version <select aria-label="Pitched lyrics version" value={variantKey(pitched()!)} onChange={event => setPitchedKey(event.currentTarget.value)}><For each={pitchedVariants()}>{variant => <option value={variantKey(variant)}>{variantLabel(variant)}</option>}</For></select></label></Show>
-        <Show when={work(pitched()?.pitched_lyrics_work_id, pitched()?.pitched_lyrics_revision)} fallback={<Show when={!errors()[cacheKey(pitched()?.pitched_lyrics_work_id, pitched()?.pitched_lyrics_revision)]}><p role="status">Loading lyrics with pitches…</p></Show>}>{job => <Card><CardContent class="min-w-0 p-4"><PitchedLyricsView job={job()} /></CardContent></Card>}</Show>
+        <Card><CardContent class="min-w-0 space-y-3 p-4">
+          <h3 class="flex items-center gap-2 text-base font-semibold"><OutputIcon kind="pitched-lyrics" label="Lyrics with pitches" />Lyrics with pitches</h3>
+          <Show when={pitchedVariants().length > 1}><label class="block">Lyrics with pitches version <select aria-label="Pitched lyrics version" value={variantKey(pitched()!)} onChange={event => setPitchedKey(event.currentTarget.value)}><For each={pitchedVariants()}>{variant => <option value={variantKey(variant)}>{variantLabel(variant)}</option>}</For></select></label></Show>
+          <Show when={work(pitched()?.pitched_lyrics_work_id, pitched()?.pitched_lyrics_revision)} fallback={<Show when={!errors()[cacheKey(pitched()?.pitched_lyrics_work_id, pitched()?.pitched_lyrics_revision)]}><p role="status">Loading lyrics with pitches…</p></Show>}>{job => <PitchedLyricsView job={job()} />}</Show>
+        </CardContent></Card>
       </section>
     </Show>
     <Show when={lyrics()}>{variant => <section id="song-lyrics" tabIndex={-1}><Show when={work(variant().lyrics_work_id, variant().lyrics_revision)} fallback={<Show when={!errors()[cacheKey(variant().lyrics_work_id, variant().lyrics_revision)]}><p role="status">Loading lyrics…</p></Show>}>{job => <Card><CardContent class="p-4"><TranscriptView job={job()} /></CardContent></Card>}</Show></section>}</Show>

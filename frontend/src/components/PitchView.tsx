@@ -16,7 +16,6 @@ import TimelineKaraoke, { LYRIC_FONT } from "./TimelineKaraoke";
 import PianoKeyboard from "./PianoKeyboard";
 import KaraokeFullscreen from "./KaraokeFullscreen";
 import MicrophoneTuner from "./MicrophoneTuner";
-import OutputIcon from "./OutputIcon";
 
 interface PitchViewProps {
   job: JobDTO;
@@ -1020,9 +1019,6 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
   return (
     <section id="karaoke" class="pitch-view" aria-label="Karaoke with pitches" tabIndex={-1} inert={Boolean(karaokeFullscreen())}
       onKeyDown={event => { if (event.target === event.currentTarget) togglePlaybackKey(event); }}>
-      <div class="pitch-heading">
-        <h3 class="inline-flex items-center gap-2 text-base font-semibold"><OutputIcon label="Karaoke with pitches" identity="karaoke" /> Karaoke with pitches</h3>
-      </div>
       <p class="text-sm text-muted-foreground">Pitch: {analysis().pitch_shift_semitones >= 0 ? "+" : ""}{analysis().pitch_shift_semitones} semitones · Tempo: {analysis().tempo_percent}%</p>
       <div class="pitch-controls">
         <label>Vocal stem

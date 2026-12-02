@@ -4,7 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { expect, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { test } from './auth-fixture';
-import type { AdminCache, JobDTO, PitchAnalysisDTO } from '../src/api';
+import { resultUrl, type AdminCache, type JobDTO, type PitchAnalysisDTO, type SongDetail } from '../src/api';
 import { songArtwork, songVersions } from './song-fixtures';
 import { cleanupSongRegenerationFixture, seedCachedSongs, seedSongRegenerationFixture, type SongRegenerationFixture } from './cache-fixture';
 
@@ -671,7 +671,7 @@ for (const viewport of [mobile, desktop]) {
     await page.evaluate(() => document.fonts.ready);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await view.getByRole('button', { name: 'Pitches', exact: true }).click();
-    await compare(view, info, `vocal-melody-${viewport.width}-word-notes.png`, [player]);
+    await compare(page.locator('#song-karaoke'), info, `vocal-melody-${viewport.width}-word-notes.png`, [player]);
     // Captured CREPE/Whisper data retains its word-to-note provenance; this is
     // the actual reader and keyboard using the same output-clock position.
     const reader = view.getByLabel('Current karaoke line');
@@ -718,7 +718,7 @@ for (const viewport of [mobile, desktop]) {
     const guides = view.locator('.pitch-octave-guides');
     await expect(guides).toHaveAttribute('aria-hidden', 'true');
     expect(await guides.locator('g[data-note]').count()).toBeGreaterThan(0);
-    await compare(view, info, `vocal-melody-${viewport.width}-octave-guides.png`, [player]);
+    await compare(page.locator('#song-karaoke'), info, `vocal-melody-${viewport.width}-octave-guides.png`, [player]);
     const afterGuides = await player.evaluate(element => {
       const media = element as HTMLAudioElement & { __octaveVisualSeekEvents: number };
       return {
@@ -874,7 +874,7 @@ for (const viewport of [mobile, desktop]) {
       await page.reload();
       const view = page.getByRole('region', { name: 'Karaoke with pitches', exact: true });
       await expect(view).toBeVisible();
-      const heading = view.getByRole('heading', { name: 'Karaoke with pitches' });
+      const heading = page.getByRole('heading', { name: 'Karaoke with pitches' });
       const alignment = await heading.evaluate(node => {
         const icon = node.querySelector('svg')!.getBoundingClientRect(), box = node.getBoundingClientRect();
         return Math.abs((icon.top + icon.bottom) / 2 - (box.top + box.bottom) / 2);
@@ -1168,6 +1168,62 @@ db.mark_done(int(sys.argv[1]),[],transcript_from_json(json.dumps(value['transcri
 `;
 
 for (const viewport of [mobile, desktop]) {
+  test(`stored output variants keep selectors beneath titles ${viewport.width}`, async ({ page }, info) => {
+    expect(process.env.QUEUE_CONCURRENCY).toBe('0');
+    await page.setViewportSize(viewport);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/');
+    const source = Buffer.concat([await readFile(resolve(process.env.E2E_REPO_ROOT!, 'tests/fixtures/auld-lang-syne-full.ogg')), randomBytes(16)]);
+    const fixture = JSON.parse(await readFile(resolve(process.env.E2E_REPO_ROOT!, 'frontend/e2e/fixtures/line-pitch-fallback.json'), 'utf8'));
+    let songId = 0;
+    try {
+      for (const [pitch, tempo] of [[0, 100], [2, 110]]) {
+        const response = await page.request.post('/api/jobs', { headers: { Origin: process.env.E2E_BASE_URL! }, multipart: {
+          file: { name: 'variant-layout.ogg', mimeType: 'audio/ogg', buffer: source },
+          detect_pitch: 'true', extract_lyrics: 'true', extract_pitched_lyrics: 'true', extract_vocals: 'true',
+          pitch_semitones: String(pitch), tempo_percent: String(tempo),
+        } });
+        expect(response.ok()).toBe(true);
+        const submitted = await response.json() as { song_id: number; work_id: number };
+        if (songId) expect(submitted.song_id).toBe(songId);
+        songId = submitted.song_id;
+        execFileSync('uv', ['run', 'python', '-c', publishTimeline, String(submitted.work_id)], {
+          cwd: process.env.E2E_REPO_ROOT!, env: { ...process.env, DATA_DIR: process.env.E2E_DATA_DIR! },
+          input: JSON.stringify({ ...fixture, pitch: { ...fixture.pitch, pitch_shift_semitones: pitch, tempo_percent: tempo }, playback_labels: ['song', 'vocals'] }),
+        });
+      }
+      await page.reload();
+      for (const [title, label, navigation] of [['Karaoke with pitches', 'Karaoke version', 'Karaoke'], ['Lyrics with pitches', 'Pitched lyrics version', 'Pitched lyrics']] as const) {
+        const heading = page.getByRole('heading', { name: title, exact: true });
+        const selector = page.getByLabel(label, { exact: true });
+        await expect(selector).toBeVisible();
+        await page.getByRole('link', { name: `Go to ${navigation}` }).click();
+        if (viewport.width === mobile.width) {
+          const libraryBottom = await page.getByRole('button', { name: 'Library', exact: true }).evaluate(node => node.getBoundingClientRect().bottom);
+          expect((await heading.boundingBox())!.y).toBeGreaterThanOrEqual(libraryBottom);
+        }
+        const titleBox = (await heading.boundingBox())!, selectorBox = (await selector.boundingBox())!;
+        expect(selectorBox.y).toBeGreaterThanOrEqual(titleBox.y + titleBox.height);
+        await expect(heading).toBeVisible();
+        await page.screenshot({ path: info.outputPath(`${label.replaceAll(' ', '-')}-${viewport.width}.png`), animations: 'disabled' });
+      }
+      const selector = page.getByRole('combobox', { name: /^vocals version$/i });
+      await expect(selector).toBeVisible();
+      await selector.selectOption('2:110');
+      const detail = await (await page.request.get(`/api/songs/${songId}`)).json() as SongDetail;
+      const output = detail.variants.find(item => item.pitch_semitones === 2 && item.tempo_percent === 110)!.outputs.find(item => item.identity === 'vocals')!;
+      await expect(page.getByRole('link', { name: `Download ${output.manifest.download_name}` })).toHaveAttribute('href', resultUrl(output.work_id, output.label, output.revision));
+      await expect(page.getByLabel('Karaoke version', { exact: true })).toHaveValue('0:100');
+      await selector.evaluate(node => node.scrollIntoView({ block: 'center' }));
+      await page.screenshot({ path: info.outputPath(`stem-version-${viewport.width}.png`), animations: 'disabled' });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    } finally {
+      if (songId) await page.request.delete(`/api/songs/${songId}`, { headers: { Origin: process.env.E2E_BASE_URL! } });
+    }
+  });
+}
+
+for (const viewport of [mobile, desktop]) {
   test(`pitched lyrics ${viewport.width} canonical word cells and unknown timings`, async ({ page }, info) => {
     await page.setViewportSize(viewport);
     await page.goto('/');
@@ -1223,7 +1279,7 @@ for (const viewport of [mobile, desktop]) {
     await expect(text).toContainText('? ? ? [??:??] Unconfirmed closing words');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.evaluate(() => document.fonts.ready);
-    await compare(view, info, `pitched-lyrics-${viewport.width}-word-cells.png`);
+    await compare(page.locator('#song-pitched-lyrics'), info, `pitched-lyrics-${viewport.width}-word-cells.png`);
   });
 }
 

@@ -128,7 +128,7 @@
 @media (min-width: 1001px) and (max-width: 1500px) { .library-main .option-groups { grid-template-columns: 1fr; } }
 @media (max-width: 1000px) {
   .library-main .library-trigger { position: sticky; top: max(8px, env(safe-area-inset-top)); z-index: 30; background: hsl(var(--card)); }
-  .library-main :is(.pitch-view, .results-panel) { scroll-margin-top: calc(64px + env(safe-area-inset-top, 0px)); }
+  .library-main :is(.pitch-view, .results-panel, #song-karaoke, #song-pitched-lyrics, #song-audio) { scroll-margin-top: calc(64px + env(safe-area-inset-top, 0px)); }
 }
 .audio-workspace { font-size: var(--app-body-size); min-width: 0; }
 .source-panel, .selection-pane, .adjustment-rail { border: 1px solid hsl(var(--border)); border-radius: 14px; background: hsl(var(--card)); min-width: 0; }
@@ -357,7 +357,7 @@ html:has(.job-dock), html:has(.outputs-navigation:not([hidden])) { scroll-paddin
 
 /* Pitch timelines keep real seconds wide; phones scroll rather than squash. */
 .pitch-view { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.pitch-heading, .pitch-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.pitch-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 .pitch-controls label { display: flex; align-items: center; gap: 8px; font-size: 14px; }
 .pitch-controls > label { min-width: 0; max-width: 100%; }
 .pitch-controls select { min-height: 44px; max-width: 100%; padding: 8px; border: 1px solid hsl(var(--border)); border-radius: 6px; background: hsl(var(--background)); }
@@ -497,7 +497,6 @@ html:has(.job-dock), html:has(.outputs-navigation:not([hidden])) { scroll-paddin
   .pitch-controls > label:first-child { width: 100%; }
   .pitch-controls select { flex: 1; min-width: 0; }
   .pitch-viewport { max-height: 440px; }
-  .pitch-heading a { min-height: 44px; display: inline-flex; align-items: center; }
 }
 
 .pitched-lyrics-view { display: flex; flex-direction: column; gap: 12px; min-width: 0; max-width: 100%; }

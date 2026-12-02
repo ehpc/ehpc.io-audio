@@ -58,13 +58,15 @@ async function assertKaraokeSelection(page: Page, title: string, viewport: typeo
   await expect(heading).toHaveCount(1);
   const karaoke = page.getByRole('region', { name: 'Karaoke with pitches', exact: true });
   await expect(karaoke).toBeVisible();
+  const outputTitle = page.getByRole('heading', { name: 'Karaoke with pitches', exact: true });
+  await expect(outputTitle).toBeVisible();
   await expect.poll(() => karaoke.evaluate(element => element.getBoundingClientRect().top)).toBeLessThan(180);
   if (viewport.isMobile) {
     const trigger = page.getByRole('button', { name: 'Library', exact: true });
     await expect(trigger).toBeVisible();
     const triggerBox = (await trigger.boundingBox())!;
-    const karaokeTop = (await karaoke.boundingBox())!.y;
-    expect(karaokeTop).toBeGreaterThan(triggerBox.y + triggerBox.height);
+    const titleTop = (await outputTitle.boundingBox())!.y;
+    expect(titleTop).toBeGreaterThanOrEqual(triggerBox.y + triggerBox.height);
   }
   return karaoke;
 }

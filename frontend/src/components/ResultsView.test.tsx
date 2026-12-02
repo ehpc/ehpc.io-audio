@@ -30,6 +30,24 @@ beforeEach(() => {
   vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
 });
 
+it("keeps version selectors available while a work is pending or failed", async () => {
+  const pending = Promise.withResolvers<api.JobDTO>();
+  vi.mocked(api.getJob).mockReturnValueOnce(pending.promise);
+  const detail: SongDetail = { ...song, variants: song.variants.map(item => ({
+    ...item, pitched_lyrics_work_id: item.karaoke_work_id, pitched_lyrics_revision: item.karaoke_revision,
+  })) };
+  render(() => <ResultsView detail={detail} onReset={vi.fn()} refreshToken={0} onStaleDetail={vi.fn()} />);
+  const karaoke = screen.getByRole("combobox", { name: "Karaoke version" });
+  expect(screen.getByRole("combobox", { name: "Pitched lyrics version" })).toBeVisible();
+  expect(screen.getByRole("combobox", { name: "vocals version" })).toBeVisible();
+  pending.reject(new Error("analysis unavailable"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("analysis unavailable");
+  expect(karaoke).toBeVisible();
+  fireEvent.change(karaoke, { target: { value: "2:100" } });
+  expect(await screen.findByRole("region", { name: "Karaoke with pitches" })).toBeVisible();
+  expect(karaoke).toHaveValue("2:100");
+});
+
 it("changes each stem independently and uses its own physical work and revision", async () => {
   render(() => <ResultsView detail={song} onReset={vi.fn()} refreshToken={0} onStaleDetail={vi.fn()} />);
   const firstKaraoke = await screen.findByRole("region", { name: "Karaoke with pitches" });
