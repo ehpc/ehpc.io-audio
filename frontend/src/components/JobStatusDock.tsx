@@ -1,10 +1,48 @@
-import { onCleanup, onMount, Show, type Component } from "solid-js";
+import { createEffect, createSignal, onCleanup, onMount, Show, type Component } from "solid-js";
 import { jobLabel, type JobDTO } from "~/api";
 import JobSteps, { phaseLabels } from "./JobSteps";
 import { Tooltip, TooltipTrigger } from "~/components/tooltip";
 
-const JobStatusDock: Component<{ job: JobDTO; onView: () => void }> = (props) => {
+interface DismissGesture {
+  pointerId: number;
+  startX: number;
+  startY: number;
+}
+
+const JobStatusDock: Component<{ job: JobDTO; onView: () => void; onDismiss: () => void }> = (props) => {
   let dock: HTMLDivElement | undefined;
+  let gesture: DismissGesture | undefined;
+  const [dragX, setDragX] = createSignal(0);
+  const dismissible = () => props.job.status === "done";
+  const resetGesture = () => {
+    const pointerId = gesture?.pointerId;
+    gesture = undefined;
+    setDragX(0);
+    if (pointerId !== undefined && dock?.hasPointerCapture(pointerId)) dock.releasePointerCapture(pointerId);
+  };
+  createEffect(() => {
+    props.job.id;
+    props.job.status;
+    resetGesture();
+  });
+  const startGesture = (event: PointerEvent) => {
+    if (!dismissible() || !event.isPrimary || event.button !== 0 || (event.target as Element).closest("button")) return;
+    gesture = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY };
+    dock!.setPointerCapture(event.pointerId);
+  };
+  const moveGesture = (event: PointerEvent) => {
+    if (gesture?.pointerId !== event.pointerId) return;
+    const dx = event.clientX - gesture.startX;
+    const dy = event.clientY - gesture.startY;
+    setDragX(Math.abs(dx) > Math.abs(dy) ? dx : 0);
+  };
+  const finishGesture = (event: PointerEvent) => {
+    if (gesture?.pointerId !== event.pointerId) return;
+    const dx = Math.abs(event.clientX - gesture.startX);
+    const dy = Math.abs(event.clientY - gesture.startY);
+    resetGesture();
+    if (dismissible() && dx >= 60 && dx > dy * 1.5) props.onDismiss();
+  };
   onMount(() => {
     const root = document.documentElement;
     const update = () => root.style.setProperty("--job-dock-height", `${dock?.getBoundingClientRect().height ?? 0}px`);
@@ -20,7 +58,11 @@ const JobStatusDock: Component<{ job: JobDTO; onView: () => void }> = (props) =>
   });
   const active = () => props.job.status === "queued" || props.job.status === "running";
   return (
-    <div ref={dock} class="job-dock" role="status" aria-live="polite">
+    <div ref={dock} class="job-dock" role="status" aria-live="polite"
+      data-dismissible={dismissible() ? "" : undefined}
+      style={{ transform: dragX() ? `translateX(${dragX()}px)` : undefined }}
+      onPointerDown={startGesture} onPointerMove={moveGesture} onPointerUp={finishGesture}
+      onPointerCancel={resetGesture} onLostPointerCapture={resetGesture}>
       <Show when={active()} fallback={<span class="job-dock-mark" aria-hidden="true">{props.job.status === "done" ? "✓" : "!"}</span>}>
         <span class="job-dock-spinner" aria-hidden="true" />
       </Show>
@@ -30,6 +72,9 @@ const JobStatusDock: Component<{ job: JobDTO; onView: () => void }> = (props) =>
         <Show when={props.job.status !== "failed"} fallback={<div class="job-steps-placeholder" aria-hidden="true" />}><JobSteps job={props.job} compact /></Show>
       </div>
       <button type="button" onClick={props.onView}>{active() ? "View progress" : props.job.status === "done" ? "View result" : "View error"}</button>
+      <Show when={dismissible()}>
+        <button type="button" class="job-dock-dismiss" aria-label="Dismiss completed song notification" onClick={props.onDismiss}>×</button>
+      </Show>
     </div>
   );
 };

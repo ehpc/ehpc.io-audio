@@ -63,6 +63,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks(); vi.unstubAllGlobals();
+  vi.useRealTimers();
   if (scrollIntoViewDescriptor) Object.defineProperty(Element.prototype, "scrollIntoView", scrollIntoViewDescriptor);
   else Reflect.deleteProperty(Element.prototype, "scrollIntoView");
 });
@@ -263,6 +264,43 @@ it("keeps the completed job notification when opening its results fails", async 
   await userEvent.click(viewResult);
   expect(await screen.findByRole("alert")).toHaveTextContent("offline");
   expect(screen.getByRole("button", { name: "View result" })).toBeVisible();
+});
+
+it("auto-dismisses live completion after eight seconds without resetting on duplicate updates", async () => {
+  const current = song(1, "Harbor song", { status: "running", active_work_id: 101, active_work_ids: [101] });
+  vi.mocked(api.getCurrentSong).mockResolvedValue(current);
+  vi.mocked(api.getJob).mockResolvedValue(work(101, "Harbor song", { status: "running" }));
+  render(() => <App />);
+  await screen.findByRole("button", { name: "View progress" });
+  const update = vi.mocked(api.subscribeToJob).mock.calls.find(([id]) => id === 101)![1];
+  vi.useFakeTimers();
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(screen.getByRole("button", { name: "View progress" })).toBeVisible();
+  update(work(101, "Harbor song"));
+  await vi.advanceTimersByTimeAsync(7_999);
+  expect(screen.getByRole("button", { name: "View result" })).toBeVisible();
+  update(work(101, "Harbor song"));
+  await vi.advanceTimersByTimeAsync(1);
+  expect(screen.queryByRole("button", { name: "View result" })).not.toBeInTheDocument();
+  expect(sessionStorage.getItem("dismissed-completed-job")).toBe("101");
+  expect(screen.getByRole("link", { name: "Download vocals.mp3" })).toBeVisible();
+});
+
+it("does not let an old completion timeout dismiss a newly submitted job", async () => {
+  vi.mocked(api.getCurrentSong).mockResolvedValue(first);
+  vi.mocked(api.submitJob).mockResolvedValue({ song_id: 1, work_id: 300, status: "queued", position: 1, progress });
+  vi.mocked(api.getJob).mockImplementation(async id => work(id, "Harbor song", { status: id === 300 ? "queued" : "done" }));
+  vi.useFakeTimers();
+  render(() => <App />);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(screen.getByRole("button", { name: "View result" })).toBeVisible();
+  fireEvent.input(screen.getByLabelText("Track URL"), { target: { value: "https://example.test/new" } });
+  fireEvent.click(screen.getByRole("button", { name: "Download song", exact: true }));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(screen.getByRole("button", { name: "View progress" })).toBeVisible();
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(screen.getByRole("button", { name: "View progress" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Dismiss completed song notification" })).not.toBeInTheDocument();
 });
 
 it("dismisses a completed notification when returning to its song in Workspace", async () => {

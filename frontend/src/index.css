@@ -251,11 +251,14 @@ html:has(.job-dock), html:has(.outputs-navigation:not([hidden])) { scroll-paddin
 .outputs-navigation a:focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: 2px; }
 @media (max-width: 700px) { .outputs-navigation { right: max(10px, env(safe-area-inset-right, 0px)); left: max(10px, env(safe-area-inset-left, 0px)); bottom: calc(var(--job-dock-height, 0px) + var(--job-action-height, 0px) + 32px + env(safe-area-inset-bottom, 0px)); justify-content: space-around; } }
 .job-dock { position: fixed; z-index: 20; right: max(16px, env(safe-area-inset-right, 0px)); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); width: min(440px, calc(100vw - 32px)); display: flex; align-items: center; gap: 14px; padding: 14px 16px; border: 1px solid #50633b; border-radius: 12px; background: #151c19; box-shadow: 0 8px 24px #0008; }
+.job-dock[data-dismissible] { touch-action: pan-y; }
+.job-dock[data-dismissible] .job-dock-copy { user-select: none; }
 .job-dock-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
 .job-dock-copy strong { overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .job-dock-copy span { color: #b7c5b0; font-size: 12px; }
 .job-dock button { flex: none; min-height: 44px; padding: 8px 12px; color: #d4edac; border: 1px solid #78964f; border-radius: 7px; background: #263521; }
 .job-dock button:focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: 3px; }
+.job-dock .job-dock-dismiss { min-width: 44px; padding: 8px; font-size: 22px; line-height: 1; }
 .job-dock-spinner, .job-dock-mark { flex: none; width: 22px; height: 22px; }
 .job-dock-spinner { border: 3px solid #526248; border-top-color: #c5ee87; border-radius: 50%; animation: job-dock-spin 1s linear infinite; }
 .job-dock-mark { color: #c5ee87; text-align: center; }

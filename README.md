@@ -358,9 +358,12 @@ recovers the latest state without requiring a page reload. The fixed dock and
 mobile action reserve measured end and scroll space; during intermediate
 scrolling the dock can temporarily overlay content. It does not play a chime.
 Opening a completed job's results, selecting that song in History, or returning
-to it in Workspace dismisses its completed dock after the song loads. The
-dismissal persists across reloads in the same browser tab; opening another song
-does not dismiss it. Active and failed jobs remain available in the dock.
+to it in Workspace dismisses its completed dock after the song loads. Completed
+notifications also disappear automatically after eight seconds, or immediately
+with a horizontal swipe in either direction or the close button. Dismissal
+persists across reloads in the same browser tab and does not remove the song or
+its results. Opening another song does not dismiss it. Active and failed jobs
+remain available in the dock.
 
 Each signed-in user can delete their own completed Library songs after a
 confirmation. Deletion removes all of that song's work, original copies,

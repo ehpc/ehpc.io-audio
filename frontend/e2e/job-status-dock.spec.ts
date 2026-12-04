@@ -421,6 +421,86 @@ async function seedCompletedSong(page: Page, title: string) {
 }
 
 for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844 }]) {
+  authenticatedTest(`completed notification auto-dismisses and stays dismissed after reload at ${viewport.width}px`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    const songId = await seedCompletedSong(page, `Timed completion ${viewport.width}`);
+    try {
+      await page.clock.install();
+      await page.goto('/');
+      const dock = page.locator('.job-dock');
+      await expect(dock).toContainText('Complete');
+      await page.clock.fastForward(8_000);
+      await expect(dock).toHaveCount(0);
+      await expect(page.getByRole('heading', { name: `Timed completion ${viewport.width}`, exact: true })).toBeVisible();
+      await page.reload();
+      await expect(page.getByRole('heading', { name: `Timed completion ${viewport.width}`, exact: true })).toBeVisible();
+      await expect(dock).toHaveCount(0);
+    } finally {
+      await page.goto('about:blank');
+      expect((await page.request.delete(`/api/songs/${songId}`, { headers: { Origin: process.env.E2E_BASE_URL! } })).status()).toBe(204);
+    }
+  });
+
+  authenticatedTest(`completed notification can be swiped or closed at ${viewport.width}px`, async ({ page }, info) => {
+    await page.setViewportSize(viewport);
+    const songId = await seedCompletedSong(page, `Swipe completion ${viewport.width}`);
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+    try {
+      await page.clock.install();
+      await page.clock.pauseAt(new Date());
+      await page.goto('/');
+      const dock = page.locator('.job-dock');
+      await expect(dock).toContainText('Complete');
+      const close = dock.getByRole('button', { name: 'Dismiss completed song notification' });
+      await expect(close).toBeVisible();
+      const closeBox = (await close.boundingBox())!;
+      expect(closeBox.width).toBeGreaterThanOrEqual(44);
+      expect(closeBox.height).toBeGreaterThanOrEqual(44);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await info.attach(`dismissible-completion-${viewport.width}`, { body: await page.screenshot(), contentType: 'image/png' });
+
+      const swipe = async (dx: number, dy = 0, cancel = false) => {
+        const copy = (await dock.locator('.job-dock-copy').boundingBox())!;
+        const x = copy.x + copy.width / 2;
+        const y = copy.y + copy.height / 2;
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx, y: y + dy }] });
+        await cdp.send('Input.dispatchTouchEvent', { type: cancel ? 'touchCancel' : 'touchEnd', touchPoints: [] });
+      };
+      await swipe(25);
+      await expect(dock).toBeVisible();
+      await swipe(10, 80);
+      await expect(dock).toBeVisible();
+      await swipe(90, 0, true);
+      await expect(dock).toBeVisible();
+      await swipe(viewport.width === 390 ? -90 : 90);
+      await expect(dock).toHaveCount(0);
+      await expect(page.getByRole('heading', { name: `Swipe completion ${viewport.width}`, exact: true })).toBeVisible();
+      await page.reload();
+      await expect(page.getByRole('heading', { name: `Swipe completion ${viewport.width}`, exact: true })).toBeVisible();
+      await expect(dock).toHaveCount(0);
+
+      // A separate tab has its own dismissal state; exercise the keyboard alternative.
+      const other = await page.context().newPage();
+      try {
+        await other.goto('/');
+        const otherDock = other.locator('.job-dock');
+        await expect(otherDock).toContainText('Complete');
+        await otherDock.getByRole('button', { name: 'Dismiss completed song notification' }).focus();
+        await other.keyboard.press('Enter');
+        await expect(otherDock).toHaveCount(0);
+        await other.reload();
+        await expect(other.getByRole('heading', { name: `Swipe completion ${viewport.width}`, exact: true })).toBeVisible();
+        await expect(otherDock).toHaveCount(0);
+      } finally { await other.close(); }
+    } finally {
+      await cdp.detach();
+      await page.goto('about:blank');
+      expect((await page.request.delete(`/api/songs/${songId}`, { headers: { Origin: process.env.E2E_BASE_URL! } })).status()).toBe(204);
+    }
+  });
+
   authenticatedTest(`View result opens the completed song, dismisses its dock, and stays dismissed after reload at ${viewport.width}px`, async ({ page }, info) => {
     await page.setViewportSize(viewport);
     const songId = await seedCompletedSong(page, `View result fixture ${viewport.width}`);

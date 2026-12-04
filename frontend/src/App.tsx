@@ -79,6 +79,19 @@ const App: Component = () => {
     setTrackedJob(null);
     trackedSongId = null;
   };
+  const completedWorkId = createMemo(() => trackedJob()?.status === "done" ? trackedJob()!.id : null);
+  const dismissTrackedCompletion = () => {
+    const workId = completedWorkId();
+    if (workId !== null && trackedSongId !== null) dismissCompletedJob(trackedSongId, workId);
+  };
+  createEffect(() => {
+    const workId = completedWorkId();
+    if (workId === null) return;
+    const timeout = window.setTimeout(() => {
+      if (trackedSongId !== null) dismissCompletedJob(trackedSongId, workId);
+    }, 8_000);
+    onCleanup(() => window.clearTimeout(timeout));
+  });
   const orderedHistory = createMemo(() => [...history()].sort((a, b) =>
     (librarySort() === "usage" ? b.open_count - a.open_count : 0) ||
     b.created_at - a.created_at || b.id - a.id));
@@ -518,7 +531,7 @@ const App: Component = () => {
 
       </div>
       <OutputsNavigation targets={outputTargets()} visible={tab() === "workspace" && !libraryOpen() && !modalOpen()} />
-      <Show when={trackedJob()}>{tracked => <JobStatusDock job={tracked()} onView={viewTrackedJob} />}</Show>
+      <Show when={trackedJob()}>{tracked => <JobStatusDock job={tracked()} onView={viewTrackedJob} onDismiss={dismissTrackedCompletion} />}</Show>
     </main>
   );
 };
