@@ -79,7 +79,7 @@ it("cancels a pending audio resume on release, and suppresses held space repeat"
   vi.useFakeTimers();
   let resume!: () => void;
   const context = { state: "suspended", resume: () => new Promise<void>(resolve => { resume = resolve; }), createGain: vi.fn(), close: () => Promise.resolve(), suspend: vi.fn(() => Promise.resolve()) };
-  vi.stubGlobal("AudioContext", vi.fn(() => context));
+  vi.stubGlobal("AudioContext", vi.fn(function() { return context; }));
   render(() => <PianoKeyboard notes={[]} rangeNotes={[]} position={0} playing={false} />);
   const key = screen.getByRole("button", { name: "Piano C4" });
   const bubbling = vi.fn();
@@ -102,7 +102,7 @@ it("cancels a pending audio resume on release, and suppresses held space repeat"
 
 it("keeps the held key and song layout stable if analysis changes until release", () => {
   const context = { state: "suspended", resume: () => new Promise<void>(() => {}), close: () => Promise.resolve() };
-  vi.stubGlobal("AudioContext", vi.fn(() => context));
+  vi.stubGlobal("AudioContext", vi.fn(function() { return context; }));
   const [range, setRange] = createSignal([note]);
   const { container } = render(() => <PianoKeyboard notes={[note]} rangeNotes={range()} position={0} playing={false} />);
   const key = container.querySelector<HTMLButtonElement>(".piano-key-white")!;

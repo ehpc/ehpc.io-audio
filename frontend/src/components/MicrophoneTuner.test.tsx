@@ -20,7 +20,7 @@ function microphone(request: (constraints: MediaStreamConstraints) => Promise<Me
     createAnalyser: () => analyser,
   };
   vi.stubGlobal("isSecureContext", true);
-  vi.stubGlobal("AudioContext", vi.fn(() => context));
+  vi.stubGlobal("AudioContext", vi.fn(function() { return context; }));
   vi.stubGlobal("requestAnimationFrame", vi.fn(() => 1));
   vi.stubGlobal("cancelAnimationFrame", vi.fn());
   const mediaDevices = Object.assign(new EventTarget(), { getUserMedia: request, enumerateDevices: vi.fn(async () => devices ?? []) });
