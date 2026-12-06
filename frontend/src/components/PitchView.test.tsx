@@ -214,10 +214,10 @@ function keyboardPlayer(source = job()) {
     fireEvent.play(player.audio);
     return Promise.resolve();
   });
-  vi.spyOn(player.audio, "pause").mockImplementation(() => {
+  Object.defineProperty(player.audio, "pause", { configurable: true, value: vi.fn(() => {
     player.state.paused = true;
     fireEvent.pause(player.audio);
-  });
+  }) });
   return { ...player, play };
 }
 
@@ -470,10 +470,10 @@ it("shows a timed line even when there is no word-alignment lane", () => {
 it("pairs the selected compatible instrument and vocal works for timing practice at 75 percent gain", async () => {
   const gain = { gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() };
   const node = { connect: () => gain, disconnect: vi.fn() };
-  vi.stubGlobal("AudioContext", vi.fn(() => ({
+  vi.stubGlobal("AudioContext", vi.fn(function() { return {
     createGain: () => gain, createMediaElementSource: () => node, destination: {},
     resume: () => Promise.resolve(), close: () => Promise.resolve(),
-  })));
+  }; }));
   const source = withTimedLyrics(job());
   const manifest = { label: "instruments", filename: "i.mp3", download_name: "i.mp3", duration_s: 70, size_bytes: 1 };
   const refs: SongOutputRef[] = [
@@ -495,10 +495,10 @@ it("pairs the selected compatible instrument and vocal works for timing practice
 it("shows timing-practice play as loading until both audio sources finish starting", async () => {
   const gain = { gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() };
   const node = { connect: () => gain, disconnect: vi.fn() };
-  vi.stubGlobal("AudioContext", vi.fn(() => ({
+  vi.stubGlobal("AudioContext", vi.fn(function() { return {
     createGain: () => gain, createMediaElementSource: () => node, destination: {},
     resume: () => Promise.resolve(), close: () => Promise.resolve(),
-  })));
+  }; }));
   const source = withTimedLyrics(job());
   source.manifest!.push({ label: "instruments", filename: "instruments.mp3", download_name: "instruments.mp3", duration_s: 70, size_bytes: 100 });
   keyboardPlayer(source);
@@ -527,10 +527,10 @@ it("shows timing-practice play as loading until both audio sources finish starti
 it.each(["public", "private"] as const)("keeps lyrics visible and disposes %s vocal practice on exit", async (availability) => {
   const gain = { gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() };
   const node = { connect: () => gain, disconnect: vi.fn() };
-  vi.stubGlobal("AudioContext", vi.fn(() => ({
+  vi.stubGlobal("AudioContext", vi.fn(function() { return {
     createGain: () => gain, createMediaElementSource: () => node, destination: {},
     resume: () => Promise.resolve(), close: () => Promise.resolve(),
-  })));
+  }; }));
   const source = withTimedLyrics(job());
   if (availability === "private") source.manifest = [];
   source.manifest!.push({ label: "instruments", filename: "instruments.mp3", download_name: "instruments.mp3", duration_s: 70, size_bytes: 100 });

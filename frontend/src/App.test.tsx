@@ -76,7 +76,7 @@ it("keeps paired playback together while stopping unrelated audio", () => {
     const playing = new Map([master, vocal, other].map(audio => [audio, false]));
     for (const audio of [master, vocal, other]) {
       Object.defineProperty(audio, "paused", { configurable: true, get: () => !playing.get(audio) });
-      vi.spyOn(audio, "pause").mockImplementation(() => { playing.set(audio, false); });
+      Object.defineProperty(audio, "pause", { configurable: true, value: vi.fn(() => { playing.set(audio, false); }) });
     }
     const unregister = registerMediaSession(master, vocal);
     playing.set(master, true); fireEvent.play(master);

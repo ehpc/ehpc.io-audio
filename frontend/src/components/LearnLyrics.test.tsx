@@ -37,7 +37,7 @@ beforeEach(() => {
   });
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); vi.resetAllMocks(); vi.restoreAllMocks(); });
 
 it("guides listening through hints, reveal and a server-selected difficult-line review", async () => {
   render(() => <LearnLyrics job={job} />);
