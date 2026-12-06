@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import { test } from "node:test";
 import { createComponent, createResource, Suspense } from "solid-js";
 import { renderToStringAsync, ssr } from "solid-js/web";
-import { fromCrossJSON, toCrossJSON } from "seroval";
+
+const requireFromSolid = createRequire(createRequire(import.meta.url).resolve("solid-js/package.json"));
+const { fromCrossJSON, toCrossJSON } = requireFromSolid("seroval");
 
 test("patched serializer preserves structured values", () => {
   const input = { marker: "fixture", map: new Map([["item", 3]]), html: "</script>" };
