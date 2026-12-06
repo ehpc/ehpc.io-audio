@@ -1,0 +1,38 @@
+name: Frontend security advisory comparison
+on: [pull_request]
+permissions:
+  contents: read
+jobs:
+  compare-advisories:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: proposed
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: baseline
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Compare all severity advisory IDs
+        run: |
+          (cd baseline/frontend && npm audit --json > "$RUNNER_TEMP/baseline.json") || true
+          (cd proposed/frontend && npm audit --json > "$RUNNER_TEMP/proposed.json") || true
+          node - "$RUNNER_TEMP/baseline.json" "$RUNNER_TEMP/proposed.json" <<'NODE'
+          const fs = require('fs');
+          function findings(file) {
+            const audit = JSON.parse(fs.readFileSync(file));
+            if (audit.error || !audit.vulnerabilities || !audit.metadata) throw new Error(`Audit unavailable: ${JSON.stringify(audit.error || file)}`);
+            return Object.entries(audit.vulnerabilities).flatMap(([name, value]) => value.via.filter(x => typeof x === 'object').map(x => `${name}:${x.url}`));
+          }
+          const before = new Set(findings(process.argv[2]));
+          const after = new Set(findings(process.argv[3]));
+          const added = [...after].filter(x => !before.has(x));
+          console.log('Baseline advisory/package pairs:', before.size, 'proposed:', after.size, 'new:', added);
+          if (added.length) process.exitCode = 1;
+          NODE
