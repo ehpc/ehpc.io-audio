@@ -91,6 +91,8 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - name: Install dependencies
         run: npm ci
+      - name: Check Solid resource serialization
+        run: node --test e2e/solid-serializer.test.mjs
       # Parse every E2E spec before any release GPU work can start.
       - name: Parse-check e2e specs
         run: node_modules/.bin/esbuild e2e/*.spec.ts e2e/audio.ts --outdir=/tmp/e2e-parse-check --log-level=error

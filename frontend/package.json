@@ -36,6 +36,12 @@
     "vite-plugin-solid": "^2.11.0",
     "vitest": "^2.1.8"
   },
+  "overrides": {
+    "solid-js": {
+      "seroval": "^1.6.10",
+      "seroval-plugins": "^1.6.10"
+    }
+  },
   "allowScripts": {
     "esbuild@0.25.12": true
   }
