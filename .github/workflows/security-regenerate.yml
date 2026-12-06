@@ -18,7 +18,7 @@ jobs:
         run: uv lock --upgrade-package h2 --upgrade-package hpack --upgrade-package idna
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24'
       - name: Resolve patched frontend dependencies without scripts
         working-directory: frontend
         run: |
