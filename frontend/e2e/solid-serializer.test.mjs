@@ -9,7 +9,7 @@ const { fromCrossJSON, toCrossJSON } = requireFromSolid("seroval");
 
 test("patched serializer preserves structured values", () => {
   const input = { marker: "fixture", map: new Map([["item", 3]]), html: "</script>" };
-  assert.deepEqual(fromCrossJSON(toCrossJSON(input)), input);
+  assert.deepEqual(fromCrossJSON(toCrossJSON(input), {}), input);
 });
 
 test("Solid server rendering serializes an asynchronous resource", async () => {
