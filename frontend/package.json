@@ -38,8 +38,8 @@
   },
   "overrides": {
     "solid-js": {
-      "seroval": "^1.6.10",
-      "seroval-plugins": "^1.6.10"
+      "seroval": "~1.6.10",
+      "seroval-plugins": "~1.6.10"
     }
   },
   "allowScripts": {
