@@ -7,7 +7,7 @@ import { NOTE_NAMES, noteName } from "~/lib/pitchNotes";
 import { LivePitchTrace } from "~/lib/livePitchTrace";
 import type { MicrophonePitch } from "~/lib/microphonePitch";
 import { sameMediaSession } from "~/lib/mediaSession";
-import { DEFAULT_TIMING_VOLUME, TimingAudio } from "~/lib/timingAudio";
+import { DEFAULT_TIMING_VOLUME, TimingAudio, TimingAudioOutput } from "~/lib/timingAudio";
 import { lexicalMatches } from "~/lib/karaoke";
 import { FULL_TIMING_LEVEL, TIMING_HINT_LABELS, timingSelection, timingPracticeLines, type TimingHintLevel } from "~/lib/timingPractice";
 import { Button } from "~/components/button";
@@ -128,6 +128,7 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
   const [timingVolume, setTimingVolume] = createSignal(DEFAULT_TIMING_VOLUME);
   const [timingReady, setTimingReady] = createSignal(false);
   let timingAudio: TimingAudio | undefined;
+  let timingOutput: TimingAudioOutput | undefined;
   let timingWantsPlay = false;
   const [karaokeFontSize, setKaraokeFontSize] = createSignal<number>(LYRIC_FONT.default);
   const [karaokePitches, setKaraokePitches] = createSignal(false);
@@ -422,6 +423,7 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
       cancelSettling();
       cancelVerticalFollow();
       stopPlaybackClock();
+      timingOutput?.dispose();
     });
   });
   const track = createMemo(() => analysis().tracks.find(item => item.label === trackLabel()) ?? analysis().tracks[0]);
@@ -704,6 +706,8 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
   }
   const openTiming = (trigger: HTMLButtonElement) => {
     if (!hasOutput("instruments") || (!hasOutput("vocals") && !hasVocals()) || timingLines().length === 0 || !audio) return;
+    if (karaokeFullscreen() === "timing") return;
+    stopTiming();
     fullscreenReturnFocus = trigger;
     timingWantsPlay = !audio.paused || Boolean(pending?.wasPlaying);
     playAttempt++;
@@ -722,7 +726,9 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
         if (karaokeFullscreen() === "timing") {
           setReferenceError(error instanceof Error ? error.message : "Timing practice audio could not be played.");
         }
-      });
+      }, timingOutput ??= new TimingAudioOutput(error => {
+        setReferenceError(error instanceof Error ? error.message : "Practice audio output could not be resumed.");
+      }));
       setLearningLoading(true);
       if (reference() === "instruments") startTimingCompanion();
       else changeReference("instruments", false, true);

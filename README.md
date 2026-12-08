@@ -989,6 +989,10 @@ per practice session and remains stable as hints change. These windows provide
 timing guidance, not verified word boundaries; browser scheduling makes edges
 approximate.
 Playback, pause and seeking keep the vocal companion aligned with the instruments.
+If vocals need time to seek or buffer, the backing briefly waits too, then both
+resume together instead of repeating vocal corrections over moving instruments.
+The selected vocal volume is retained through seeking, and reopening the mode
+replaces the previous guide rather than layering another voice.
 When the page is hidden, sparse hints mute and pause the vocal companion while
 instruments continue; it realigns when visible if playback is still running.
 Off and full vocals do not acquire this sparse-only pause. Leaving the mode

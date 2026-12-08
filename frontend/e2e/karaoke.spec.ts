@@ -969,6 +969,50 @@ sys.stdout.buffer.write(result.read_bytes())
       await dialog.getByRole('button', { name: 'Exit karaoke fullscreen' }).click();
       await expect(dialog).toBeHidden();
     });
+    test('timing practice stays aligned through live seeks and repeated entries', async ({ page }, info) => {
+      const { view, player } = await mountFixture(page, karaokeJob(), undefined, {
+        instruments: tone(220), vocals: tone(880),
+      });
+      const samples: { entry: number; master: number; vocal: number; audiblePlayers: number }[] = [];
+      for (let entry = 0; entry < 3; entry++) {
+        await view.getByRole('button', { name: 'Learn timings', exact: true }).click();
+        const dialog = page.getByRole('dialog', { name: 'Learn timings', exact: true });
+        const vocal = page.locator('body > audio[hidden]');
+        await expect(vocal).toHaveCount(1);
+        const play = dialog.getByRole('button', { name: 'Play', exact: true });
+        await expect(play).toBeEnabled();
+        await play.click();
+        const aligned = () => page.evaluate(() => {
+          const master = document.querySelector<HTMLAudioElement>('.pitch-view audio:not([hidden])')!;
+          const voice = document.querySelector<HTMLAudioElement>('body > audio[hidden]')!;
+          return !master.paused && !voice.paused && !master.seeking && !voice.seeking
+            && !voice.muted && Math.abs(master.currentTime - voice.currentTime) < 0.04;
+        });
+        await expect.poll(aligned).toBe(true);
+        const position = dialog.getByRole('slider', { name: 'Karaoke playback position' });
+        await position.focus();
+        await position.press('Home');
+        await position.press('PageUp');
+        await position.press('PageUp');
+        await expect.poll(aligned).toBe(true);
+        await dialog.getByRole('button', { name: 'Forward 5 seconds', exact: true }).click();
+        await dialog.getByRole('button', { name: 'Back 5 seconds', exact: true }).click();
+        await expect.poll(aligned).toBe(true);
+        const sample = await page.evaluate(() => {
+          const master = document.querySelector<HTMLAudioElement>('.pitch-view audio:not([hidden])')!;
+          const vocal = document.querySelector<HTMLAudioElement>('body > audio[hidden]')!;
+          return { master: master.currentTime, vocal: vocal.currentTime,
+            audiblePlayers: [...document.querySelectorAll('audio')].filter(audio => !audio.paused && !audio.muted).length };
+        });
+        expect(sample.audiblePlayers).toBe(2);
+        samples.push({ entry, ...sample });
+        await dialog.getByRole('button', { name: 'Exit karaoke fullscreen', exact: true }).click();
+        await expect(vocal).toHaveCount(0);
+        await expect.poll(() => player.evaluate(audio => !audio.paused)).toBe(true);
+        await view.getByRole('button', { name: 'Pause', exact: true }).click();
+      }
+      await info.attach('timing-seeks-and-reentry', { body: JSON.stringify(samples), contentType: 'application/json' });
+    });
     test('timing vocals volume presets change native companion output without changing transport', async ({ page }, info) => {
       test.setTimeout(120_000);
       await page.addInitScript(() => { Math.random = () => 0.5; });
@@ -1079,6 +1123,15 @@ sys.stdout.buffer.write(result.read_bytes())
       expect(levels.masterHalf / defaultRms).toBeCloseTo(0.5 / 0.75, 1);
       expect(await player.evaluate(audio => audio.volume)).toBe(0.5);
       await player.evaluate(audio => { audio.volume = 1; });
+      await dialog.getByRole('button', { name: 'Forward 5 seconds', exact: true }).click();
+      await expect.poll(() => page.evaluate(() => {
+        const master = document.querySelector<HTMLAudioElement>('.pitch-view audio:not([hidden])')!;
+        const voice = document.querySelector<HTMLAudioElement>('body > audio[hidden]')!;
+        return !master.paused && !voice.paused && !master.seeking && !voice.seeking
+          && Math.abs(master.currentTime - voice.currentTime) < 0.04;
+      })).toBe(true);
+      levels.afterSeek100 = await rms();
+      expect(levels.afterSeek100 / defaultRms).toBeCloseTo(1 / 0.75, 1);
       const less = dialog.getByRole('button', { name: 'Less hints', exact: true });
       for (let index = 0; index < 5; index++) await less.click();
       await expect(dialog.getByText('Vocals off', { exact: true })).toBeVisible();
