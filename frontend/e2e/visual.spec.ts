@@ -663,11 +663,21 @@ for (const viewport of [mobile, desktop]) {
     const acquaintanceIndex = payload.words.findIndex(word => word.text === 'acquaintance');
     const noteIndex = payload.tracks[0].notes.findIndex(note => note.word_indices.includes(acquaintanceIndex));
     const note = view.locator('.pitch-note').nth(noteIndex);
-    await note.scrollIntoViewIfNeeded();
-    await note.click();
-    await expect(view.locator('.pitch-selection')).toContainText('acquaintance');
-    await expect.poll(() => player.evaluate(element => !(element as HTMLAudioElement).seeking && (element as HTMLAudioElement).readyState >= 4)).toBe(true);
-    await page.mouse.move(0, 0);
+    const selectedNote = payload.tracks[0].notes[noteIndex];
+    const midpoint = (selectedNote.start_s + selectedNote.end_s) / 2;
+    const seekReady = () => expect.poll(() => player.evaluate(element =>
+      !(element as HTMLAudioElement).seeking && (element as HTMLAudioElement).readyState >= 4)).toBe(true);
+    const selectNoteFrame = async (clockRate: number) => {
+      await note.scrollIntoViewIfNeeded();
+      await note.click();
+      await expect(view.locator('.pitch-selection')).toContainText('acquaintance');
+      await seekReady();
+      // Native seeks can land either side of an onset; capture inside the note.
+      await player.evaluate((element, time) => { (element as HTMLAudioElement).currentTime = time; }, midpoint * clockRate);
+      await seekReady();
+      await page.mouse.move(0, 0);
+    };
+    await selectNoteFrame(1);
     await page.evaluate(() => document.fonts.ready);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await view.getByRole('button', { name: 'Pitches', exact: true }).click();
@@ -732,6 +742,18 @@ for (const viewport of [mobile, desktop]) {
     expect(afterGuides.paused).toBe(true);
     expect(afterGuides.seeking).toBe(false);
     expect(afterGuides.seekEvents).toBe(0);
+    await page.getByLabel('Karaoke version', { exact: true }).selectOption('0:100');
+    await expect(view).toContainText('Pitch: +0 semitones · Tempo: 100%');
+    await expect(player).toHaveAttribute('src', new RegExp(`/jobs/${id}/original\\?playback=1$`));
+    await player.evaluate(element => {
+      const audio = element as HTMLAudioElement;
+      audio.preload = 'auto';
+      audio.load();
+    });
+    await expect.poll(() => player.evaluate(element =>
+      (element as HTMLAudioElement).readyState >= 2)).toBe(true);
+    await selectNoteFrame(payload.tempo_percent / 100);
+    await compare(page.locator('#song-karaoke'), info, `vocal-melody-${viewport.width}-original.png`, [player]);
   });
 }
 
