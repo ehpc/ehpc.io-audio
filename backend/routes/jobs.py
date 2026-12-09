@@ -7,7 +7,7 @@ import os
 import shutil
 import stat
 import tempfile
-from dataclasses import fields
+from dataclasses import fields, replace
 from pathlib import Path
 from typing import Annotated, BinaryIO
 
@@ -32,6 +32,7 @@ from backend.routes.auth import cookie_name
 from backend.routes.results import _tracked_thread
 from backend.session import get_session_id
 from separator.options import SeparationOptions, parse_mixes
+from separator.pitch import pitch_from_json, pitch_to_json, restore_source_analysis
 
 router = APIRouter(tags=["jobs"])
 _FORM_FIELDS = {"url", "file", *(field.name for field in fields(SeparationOptions))}
@@ -353,12 +354,27 @@ async def retry_job(
 
 @router.get("/jobs/{job_id}")
 async def get_job(
-    job_id: int, session_id: Annotated[str, Depends(get_session_id)]
+    job_id: int,
+    session_id: Annotated[str, Depends(get_session_id)],
+    original: bool = False,
 ) -> JobDTO:
     job = await asyncio.to_thread(db.get_job, job_id)
     if job is None or job.session_id != session_id:
         raise HTTPException(404, "job not found")
-    return await _to_dto(job)
+    if not original:
+        return await _to_dto(job)
+    if job.status != JobStatus.DONE or job.pitch_json is None:
+        raise HTTPException(404, "karaoke analysis not found")
+    source_job = replace(
+        job,
+        options=replace(job.options, pitch_semitones=0, tempo_percent=100),
+        pitch_json=pitch_to_json(
+            restore_source_analysis(pitch_from_json(job.pitch_json))
+        ),
+        result_manifest=[],
+    )
+    dto = await _to_dto(source_job)
+    return dto.model_copy(update={"has_pitch_vocals": False})
 
 
 def _remove_job_files(job_id: int, *, validate_only: bool = False) -> None:

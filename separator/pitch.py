@@ -208,3 +208,37 @@ def transform_analysis(
         tempo_percent=tempo_percent,
         word_alignment=word_alignment if words is not None else None,
     )
+
+
+def restore_source_analysis(analysis: PitchAnalysis) -> PitchAnalysis:
+    """Recover original-clock notes and words from a saved output projection."""
+    if analysis.pitch_shift_semitones == 0 and analysis.tempo_percent == 100:
+        return analysis
+    rate = analysis.tempo_percent / 100
+    frequency_ratio = 2 ** (analysis.pitch_shift_semitones / 12)
+    return replace(
+        analysis,
+        duration_s=analysis.source_duration_s,
+        pitch_shift_semitones=0,
+        tempo_percent=100,
+        words=[
+            replace(word, start_s=word.start_s * rate, end_s=word.end_s * rate)
+            for word in analysis.words
+        ],
+        tracks=[
+            PitchTrack(
+                track.label,
+                [
+                    replace(
+                        note,
+                        start_s=note.start_s * rate,
+                        end_s=note.end_s * rate,
+                        midi=note.midi - analysis.pitch_shift_semitones,
+                        frequency_hz=note.frequency_hz / frequency_ratio,
+                    )
+                    for note in track.notes
+                ],
+            )
+            for track in analysis.tracks
+        ],
+    )

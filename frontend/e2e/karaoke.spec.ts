@@ -174,6 +174,26 @@ print(json.dumps([asdict(line) for line in lyric_pitch_lines(
     const path = url.pathname;
     expect(route.request().method(), 'this UI fixture must never submit an analysis job').toBe('GET');
     const work = works.find(item => path === `/api/jobs/${item.id}`);
+    if (work && url.searchParams.get('original') === 'true') {
+      const source = JSON.parse(execFileSync('uv', ['run', 'python', '-c', String.raw`
+import json,sys
+from dataclasses import asdict
+from separator.lyric_pitch import lyric_pitch_lines
+from separator.lyrics import transcript_from_json
+from separator.pitch import pitch_from_json,restore_source_analysis
+value=json.load(sys.stdin)
+pitch=restore_source_analysis(pitch_from_json(json.dumps(value['pitch'])))
+value['pitch']=asdict(pitch)
+value['options'].update(pitch_semitones=0,tempo_percent=100)
+value['manifest']=[]
+value['has_pitch_vocals']=False
+value['output_key']=value['original_key']
+value['lyric_pitch_lines']=[asdict(line) for line in lyric_pitch_lines(
+    transcript_from_json(json.dumps(value['transcript'])),pitch)]
+print(json.dumps(value))
+`], { cwd: process.env.E2E_REPO_ROOT!, input: JSON.stringify(work), encoding: 'utf8' }));
+      return route.fulfill({ json: source });
+    }
     if (work) return route.fulfill({ json: work });
     const isOriginal = path === `/api/jobs/${originalWorkId}/original`;
     if (instruments && path.endsWith('/results/instruments') && outputPaths.has(path)) {
@@ -1466,5 +1486,44 @@ sys.stdout.buffer.write(result.read_bytes())
       await expect(view.getByRole('button', { name: 'Pitches', exact: true })).toHaveAttribute('aria-pressed', 'true');
       await expect(view.getByRole('region', { name: 'Current karaoke line' }).getByRole('group', { name: /^Pitches for silver:/ })).toBeVisible();
     });
+  });
+}
+
+for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844 }]) {
+  test(`Original karaoke is available after the first shifted version at ${viewport.width}px`, async ({ page }, info) => {
+    await page.setViewportSize(viewport);
+    const job = karaokeJob();
+    job.options.pitch_semitones = -3;
+    job.pitch!.pitch_shift_semitones = -3;
+    const { view, player } = await mountFixture(page, job, undefined, undefined, undefined, { originalWorkId: 9404 });
+    const selector = page.getByLabel('Karaoke version', { exact: true });
+    await expect(selector).toHaveValue('-3:125');
+    await expect(selector.locator('option[value="0:100"]')).toHaveText('Original · Pitch +0 · Tempo 100%');
+    await view.getByRole('button', { name: /^Instruments/ }).click();
+    await expect(player).toHaveAttribute('src', /\/jobs\/9401\/results\/instruments/);
+    await player.evaluate((audio: HTMLAudioElement) => audio.play());
+    const previous = await player.elementHandle();
+    await selector.selectOption('0:100');
+    await expect(view).toContainText('Tempo: 100%');
+    expect(await previous!.evaluate((audio: HTMLAudioElement) => audio.paused)).toBe(true);
+    await expect(player).toHaveAttribute('src', /\/jobs\/9404\/original\?playback=1$/);
+    await expect(view.getByRole('button', { name: 'Recover cached vocals', exact: true })).toHaveCount(0);
+    await player.evaluate((audio: HTMLAudioElement) => audio.play());
+    await seekNative(player, 6.25);
+    await player.evaluate((audio: HTMLAudioElement) => audio.play());
+    await expect.poll(() => player.evaluate((audio: HTMLAudioElement) => audio.paused)).toBe(false);
+    await expect.poll(() => page.locator('audio').evaluateAll(elements =>
+      elements.filter(element => !(element as HTMLAudioElement).paused).length)).toBe(1);
+    await player.evaluate((audio: HTMLAudioElement) => audio.pause());
+    await selector.scrollIntoViewIfNeeded();
+    await info.attach('first-shifted-original-selector', { body: await page.screenshot(), contentType: 'image/png' });
+    await expect(page.locator('html')).toHaveJSProperty('scrollWidth', await page.evaluate(() => innerWidth));
+    await selector.selectOption('-3:125');
+    await expect(view).toContainText('Tempo: 125%');
+    await view.getByRole('button', { name: /^Instruments/ }).click();
+    await expect(player).toHaveAttribute('src', /\/jobs\/9401\/results\/instruments/);
+    await selector.selectOption('0:100');
+    await expect(view).toContainText('Tempo: 100%');
+    await expect(player).toHaveAttribute('src', /\/jobs\/9404\/original\?playback=1$/);
   });
 }

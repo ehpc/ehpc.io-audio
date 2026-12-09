@@ -301,6 +301,11 @@ or stem title. Karaoke uses coherent pitch/word timing with compatible
 backgrounds from that setting. Playback and downloads use the selected output's
 physical work ID and result revision. The unmodified original remains on the
 source clock; the player converts timing when it is used as a reference.
+When the first karaoke version is pitch-shifted or tempo-adjusted, **Karaoke version**
+also offers **Original** immediately, without another submission or analysis run.
+It restores the saved notes and lyric timing to the source pitch and clock and
+plays the original recording. Generated versions retain their own isolated
+backing tracks; an already-generated original version uses those tracks normally.
 
 Expanded results show **Karaoke with pitches**, **Lyrics with pitches**, then
 **Lyrics**, with the track title above the **Add outputs** action. The Library rail

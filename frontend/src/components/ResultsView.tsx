@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, Show, type Component } from "solid-js";
 import type { JobDTO, SongDetail, SongOutputRef, SongVariant } from "~/api";
-import { getJob, originalUrl, playbackUrl, resultUrl } from "~/api";
+import { getJob, getOriginalKaraoke, originalUrl, playbackUrl, resultUrl } from "~/api";
 import { Button } from "~/components/button";
 import { Card, CardContent, CardHeader, CardTitle } from "~/components/card";
 import AudioMetadata from "~/components/AudioMetadata";
@@ -13,6 +13,8 @@ import PitchedLyricsView from "~/components/PitchedLyricsView";
 export type HistoryScrollRequest = { jobId: number; token: number };
 
 type Choice = { variant: SongVariant; output: SongOutputRef };
+type KaraokeVariant = SongVariant & { originalReference?: boolean };
+type WorkRequest = [id: number | null | undefined, revision: string | null | undefined, original?: boolean];
 const variantKey = (variant: SongVariant) => `${variant.pitch_semitones}:${variant.tempo_percent}`;
 const variantLabel = (variant: SongVariant) => `Pitch ${variant.pitch_semitones >= 0 ? "+" : ""}${variant.pitch_semitones} · Tempo ${variant.tempo_percent}%`;
 const durationLabel = (seconds: number) => {
@@ -56,20 +58,28 @@ const ResultsView: Component<{ detail: SongDetail; onReset: () => void; scrollRe
   let consumedScrollToken: number | null = null;
   let disposed = false;
   onCleanup(() => { disposed = true; container.querySelectorAll("audio").forEach(audio => audio.pause()); });
-  const karaokeVariants = () => props.detail.variants.filter(v => v.karaoke_work_id !== null);
+  const karaokeVariants = createMemo<KaraokeVariant[]>(() => {
+    const variants = props.detail.variants.filter(variant => variant.karaoke_work_id !== null);
+    if (!variants.length || props.detail.summary.original_work_id === null ||
+        variants.some(variant => variant.pitch_semitones === 0 && variant.tempo_percent === 100)) return variants;
+    return [...variants, {
+      ...variants[0], pitch_semitones: 0, tempo_percent: 100, outputs: [], originalReference: true,
+    }];
+  });
   const karaoke = () => karaokeVariants().find(v => variantKey(v) === karaokeKey()) ?? karaokeVariants()[0];
   const pitchedVariants = () => props.detail.variants.filter(v => v.pitched_lyrics_work_id !== null);
   const pitched = () => pitchedVariants().find(v => variantKey(v) === pitchedKey()) ?? pitchedVariants()[0];
   const lyrics = () => props.detail.variants.reduce<SongVariant | undefined>((latest, variant) =>
     variant.lyrics_work_id !== null && (latest?.lyrics_work_id == null || variant.lyrics_work_id > latest.lyrics_work_id) ? variant : latest, undefined);
-  const cacheKey = (id: number | null | undefined, revision: string | null | undefined) => id == null ? "" : JSON.stringify(revision === undefined ? [id] : [id, revision]);
-  const work = (id: number | null | undefined, revision: string | null | undefined) => works()[cacheKey(id, revision)];
-  const requestedRefs = () => {
+  const cacheKey = (id: number | null | undefined, revision: string | null | undefined, original = false) => id == null ? "" :
+    JSON.stringify(original ? [id, revision, "original"] : revision === undefined ? [id] : [id, revision]);
+  const work = (id: number | null | undefined, revision: string | null | undefined, original = false) => works()[cacheKey(id, revision, original)];
+  const requestedRefs = (): WorkRequest[] => {
     const k = karaoke(), p = pitched(), l = lyrics();
     return [
-      [k?.karaoke_work_id, k?.karaoke_revision], [p?.pitched_lyrics_work_id, p?.pitched_lyrics_revision],
+      [k?.karaoke_work_id, k?.karaoke_revision, k?.originalReference], [p?.pitched_lyrics_work_id, p?.pitched_lyrics_revision],
       [l?.lyrics_work_id, l?.lyrics_revision], [k ? null : props.detail.summary.original_work_id, undefined],
-    ] as [number | null | undefined, string | null | undefined][];
+    ];
   };
   createEffect(() => {
     const token = props.refreshToken;
@@ -82,15 +92,15 @@ const ResultsView: Component<{ detail: SongDetail; onReset: () => void; scrollRe
   createEffect(() => {
     const refs = requestedRefs();
     const epoch = loadEpoch;
-    for (const [id, revision] of refs) {
-      const key = cacheKey(id, revision);
+    for (const [id, revision, original] of refs) {
+      const key = cacheKey(id, revision, original);
       if (id == null || works()[key] || errors()[key] || pending.get(key) === epoch) continue;
       pending.set(key, epoch);
       const songId = props.detail.summary.id;
-      void getJob(id).then(job => {
+      void (original ? getOriginalKaraoke(id) : getJob(id)).then(job => {
         if (disposed || epoch !== loadEpoch) return;
         if (revision !== undefined && (job.result_revision ?? null) !== revision) {
-          if (!requestedRefs().some(([currentId, currentRevision]) => cacheKey(currentId, currentRevision) === key)) return;
+          if (!requestedRefs().some(([currentId, currentRevision, currentOriginal]) => cacheKey(currentId, currentRevision, currentOriginal) === key)) return;
           setErrors(existing => ({ ...existing, [key]: "The saved output changed. Refresh this song to load its current version." }));
           props.onStaleDetail(songId);
           return;
@@ -105,7 +115,7 @@ const ResultsView: Component<{ detail: SongDetail; onReset: () => void; scrollRe
   });
   const karaokeJob = () => {
     const variant = karaoke();
-    return variant ? work(variant.karaoke_work_id, variant.karaoke_revision) : undefined;
+    return variant ? work(variant.karaoke_work_id, variant.karaoke_revision, variant.originalReference) : undefined;
   };
   const sourceKey = () => props.detail.summary.original_key ?? karaokeJob()?.original_key ??
     work(props.detail.summary.original_work_id, undefined)?.original_key ??
@@ -125,7 +135,7 @@ const ResultsView: Component<{ detail: SongDetail; onReset: () => void; scrollRe
     const request = props.scrollRequest;
     if (!request || request.jobId !== props.detail.summary.id || request.token === consumedScrollToken) return;
     const variant = karaoke();
-    if (variant && !karaokeJob() && !errors()[cacheKey(variant.karaoke_work_id, variant.karaoke_revision)]) return;
+    if (variant && !karaokeJob() && !errors()[cacheKey(variant.karaoke_work_id, variant.karaoke_revision, variant.originalReference)]) return;
     consumedScrollToken = request.token;
     queueMicrotask(() => {
       if (!container.isConnected || props.scrollRequest?.token !== request.token) return;
@@ -141,8 +151,9 @@ const ResultsView: Component<{ detail: SongDetail; onReset: () => void; scrollRe
       <section id="song-karaoke" tabIndex={-1}>
         <Card><CardContent class="min-w-0 space-y-3 p-4">
           <h3 class="inline-flex items-center gap-2 text-base font-semibold"><OutputIcon label="Karaoke with pitches" identity="karaoke" /> Karaoke with pitches</h3>
-          <Show when={karaokeVariants().length > 1}><label class="block">Karaoke version <select aria-label="Karaoke version" value={variantKey(karaoke()!)} onChange={event => setKaraokeKey(event.currentTarget.value)}><For each={karaokeVariants()}>{variant => <option value={variantKey(variant)}>{variantLabel(variant)}</option>}</For></select></label></Show>
-          <Show when={karaokeJob()} fallback={<Show when={!errors()[cacheKey(karaoke()?.karaoke_work_id, karaoke()?.karaoke_revision)]}><p role="status">Loading karaoke…</p></Show>}>{job => <PitchView job={job()} outputs={karaoke()?.outputs ?? []} originalWorkId={props.detail.summary.original_work_id} />}</Show>
+          <Show when={karaokeVariants().length > 1}><label class="block">Karaoke version <select aria-label="Karaoke version" value={variantKey(karaoke()!)} onChange={event => setKaraokeKey(event.currentTarget.value)}><For each={karaokeVariants()}>{variant => <option value={variantKey(variant)}>{variant.originalReference ? "Original · " : ""}{variantLabel(variant)}</option>}</For></select></label></Show>
+          <Show when={karaoke()?.originalReference}><p class="text-xs text-muted-foreground">Original recording at its original pitch and tempo. Isolated backing tracks are available in generated versions.</p></Show>
+          <Show when={karaokeJob()} fallback={<Show when={!errors()[cacheKey(karaoke()?.karaoke_work_id, karaoke()?.karaoke_revision, karaoke()?.originalReference)]}><p role="status">Loading karaoke…</p></Show>}>{job => <PitchView job={job()} outputs={karaoke()?.outputs ?? []} originalWorkId={props.detail.summary.original_work_id} originalReference={karaoke()?.originalReference} />}</Show>
         </CardContent></Card>
       </section>
     </Show>
@@ -160,7 +171,7 @@ const ResultsView: Component<{ detail: SongDetail; onReset: () => void; scrollRe
       <Show when={props.detail.summary.has_original && props.detail.summary.original_work_id !== null}><Card><CardHeader><CardTitle class="flex items-center gap-2 text-base"><OutputIcon label="Original" identity="original" />Original</CardTitle></CardHeader><CardContent class="space-y-3"><audio controls preload="none" class="w-full" src={playbackUrl(originalUrl(props.detail.summary.original_work_id!))} /><a href={originalUrl(props.detail.summary.original_work_id!)} download="" class="inline-block text-sm font-medium text-primary underline-offset-4 hover:underline">Download original</a></CardContent></Card></Show>
       <For each={identities()}>{identity => <StemCard identity={identity} choices={grouped().get(identity)!} originalKey={sourceKey()} />}</For>
     </section></Show>
-    <For each={requestedRefs().map(([id, revision]) => errors()[cacheKey(id, revision)]).filter((message): message is string => Boolean(message)).filter((message, index, all) => all.indexOf(message) === index)}>{message => <p role="alert">Could not load output: {message}</p>}</For>
+    <For each={requestedRefs().map(([id, revision, original]) => errors()[cacheKey(id, revision, original)]).filter((message): message is string => Boolean(message)).filter((message, index, all) => all.indexOf(message) === index)}>{message => <p role="alert">Could not load output: {message}</p>}</For>
     <Button variant="outline" onClick={props.onReset}>Start another job</Button>
   </div>;
 };

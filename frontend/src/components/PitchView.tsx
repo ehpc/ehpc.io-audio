@@ -21,6 +21,7 @@ interface PitchViewProps {
   job: JobDTO;
   outputs: SongOutputRef[];
   originalWorkId: number | null;
+  originalReference?: boolean;
 }
 
 const ROW_HEIGHT = 24;
@@ -1049,14 +1050,14 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
         <Show when={!hasOutput("instruments") || !hasOutput("drums") || !hasOutput("drums-vocals")}>
           <p id={backgroundHelpId} class="text-xs text-muted-foreground">Only generated audio is available in this job. Select “Extract instruments” for instruments or “Split drums, bass &amp; other instruments” together with pitch analysis for drums and the drums-and-vocals mix.</p>
         </Show>
-        <Show when={!hasVocals()}>
+        <Show when={!hasVocals() && !props.originalReference}>
           <p class="text-xs text-muted-foreground">This stored job has no vocal listening reference. Recover its already-computed vocals from the cache without rerunning analysis.</p>
         </Show>
         <Show when={activeSourceClock() && analysis().tempo_percent !== 100}>
           <p class="text-xs text-muted-foreground">Original-speed playback uses its original clock, mapped to the output timeline. Select Just vocals for matching transformed playback when available.</p>
         </Show>
       </details>
-      <Show when={!hasVocals()}>
+      <Show when={!hasVocals() && !props.originalReference}>
         <Show when={props.job.has_original} fallback={<p class="text-xs text-muted-foreground">The original audio is unavailable, so cached vocals cannot be recovered.</p>}>
           <Button type="button" variant="outline" disabled={recoveringVocals()} onClick={recoverVocals}>
             {recoveringVocals() ? "Recovering cached vocals…" : "Recover cached vocals"}
@@ -1296,8 +1297,8 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
 // History/current-job navigation reuses the parent view. Keep every playback,
 // recovery and inspection state local to one job, not one component lifetime.
 const PitchView: Component<PitchViewProps> = (props) => (
-  <For each={[`${props.job.id}:${props.job.result_revision ?? "legacy"}`]}>
-    {() => <PitchTimeline job={props.job} outputs={props.outputs} originalWorkId={props.originalWorkId} />}
+  <For each={[`${props.job.id}:${props.job.result_revision ?? "legacy"}:${Boolean(props.originalReference)}`]}>
+    {() => <PitchTimeline job={props.job} outputs={props.outputs} originalWorkId={props.originalWorkId} originalReference={props.originalReference} />}
   </For>
 );
 

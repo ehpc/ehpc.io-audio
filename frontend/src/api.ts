@@ -684,14 +684,22 @@ export async function searchSong(query: string, signal: AbortSignal): Promise<So
   }
 }
 
-export async function getJob(id: number): Promise<JobDTO> {
-  const res = await fetch(`${API_BASE}/jobs/${id}`, {
+async function loadJob(url: string): Promise<JobDTO> {
+  const res = await fetch(url, {
     credentials: "include",
   });
   if (!res.ok) {
     throw await responseError(res);
   }
   return (await res.json()) as JobDTO;
+}
+
+export async function getJob(id: number): Promise<JobDTO> {
+  return loadJob(`${API_BASE}/jobs/${id}`);
+}
+
+export async function getOriginalKaraoke(id: number): Promise<JobDTO> {
+  return loadJob(`${API_BASE}/jobs/${id}?original=true`);
 }
 
 export async function retryJob(id: number): Promise<SubmitResult> {

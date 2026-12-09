@@ -6,7 +6,7 @@ import * as api from "~/api";
 import ResultsView from "./ResultsView";
 
 const revisions = new Map<number, string>();
-vi.mock("~/api", async importOriginal => ({ ...(await importOriginal<typeof import("~/api")>()), getJob: vi.fn(async (id: number) => ({
+vi.mock("~/api", async importOriginal => ({ ...(await importOriginal<typeof api>()), getOriginalKaraoke: vi.fn(), getJob: vi.fn(async (id: number) => ({
   id, song_id: 1, status: "done", result_revision: revisions.get(id) ?? null, original_key: "C major",
   manifest: [], transcript: null, lyric_pitch_lines: null, has_pitch_vocals: false,
   options: { pitch_semitones: id === 22 ? 2 : 0, tempo_percent: 100 },
@@ -26,6 +26,7 @@ beforeEach(() => {
   revisions.set(12, "k12");
   revisions.set(22, "k22");
   vi.mocked(api.getJob).mockClear();
+  vi.mocked(api.getOriginalKaraoke).mockClear();
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
   vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
 });
@@ -162,4 +163,41 @@ it("retries a failed lazy load only when the user explicitly refreshes the song"
   expect(await screen.findByRole("region", { name: "Karaoke with pitches" })).toBeInTheDocument();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   expect(vi.mocked(api.getJob).mock.calls.filter(([id]) => id === 12)).toHaveLength(2);
+});
+
+it("offers Original after only a shifted karaoke submission and keeps its cache and audio separate", async () => {
+  const shiftedVariant = { ...song.variants[0], pitch_semitones: -3, tempo_percent: 125 };
+  const load = vi.mocked(api.getJob).getMockImplementation()!;
+  const base = await load(12);
+  const shifted = { ...base, options: { ...base.options, pitch_semitones: -3, tempo_percent: 125 },
+    pitch: { ...base.pitch!, pitch_shift_semitones: -3, tempo_percent: 125 } };
+  const original = { ...base, has_pitch_vocals: false, manifest: [],
+    options: { ...base.options, pitch_semitones: 0, tempo_percent: 100 } };
+  vi.mocked(api.getJob).mockResolvedValueOnce(shifted);
+  vi.mocked(api.getOriginalKaraoke).mockResolvedValueOnce(original);
+  render(() => <ResultsView detail={{ ...song, variants: [shiftedVariant] }} onReset={vi.fn()} refreshToken={0} onStaleDetail={vi.fn()} />);
+  const shiftedView = await screen.findByRole("region", { name: "Karaoke with pitches" });
+  const selector = screen.getByRole("combobox", { name: "Karaoke version" });
+  expect(selector).toHaveValue("-3:125");
+  expect(screen.getByRole("option", { name: "Original · Pitch +0 · Tempo 100%" })).toBeInTheDocument();
+  fireEvent.change(selector, { target: { value: "0:100" } });
+  await vi.waitFor(() => expect(screen.getByRole("region", { name: "Karaoke with pitches" })).not.toBe(shiftedView));
+  expect(api.getOriginalKaraoke).toHaveBeenCalledWith(12);
+  expect(screen.getByRole("region", { name: "Karaoke with pitches" }).querySelector("audio")).toHaveAttribute("src", "/api/jobs/4/original?playback=1");
+  expect(screen.queryByRole("button", { name: "Recover cached vocals" })).not.toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Download vocals.mp3" })).toHaveAttribute("href", "/api/jobs/10/results/vocals?revision=v10");
+  fireEvent.change(selector, { target: { value: "-3:125" } });
+  await vi.waitFor(() => expect(screen.getByRole("region", { name: "Karaoke with pitches" })).toHaveTextContent("Tempo: 125%"));
+  fireEvent.change(selector, { target: { value: "0:100" } });
+  await vi.waitFor(() => expect(screen.getByRole("region", { name: "Karaoke with pitches" })).toHaveTextContent("Tempo: 100%"));
+  expect(api.getOriginalKaraoke).toHaveBeenCalledTimes(1);
+});
+
+it("does not offer an original reference without an available original recording", async () => {
+  render(() => <ResultsView detail={{ ...song,
+    summary: { ...song.summary, has_original: false, original_work_id: null },
+    variants: [song.variants[1]],
+  }} onReset={vi.fn()} refreshToken={0} onStaleDetail={vi.fn()} />);
+  await screen.findByRole("region", { name: "Karaoke with pitches" });
+  expect(screen.queryByRole("combobox", { name: "Karaoke version" })).not.toBeInTheDocument();
 });
