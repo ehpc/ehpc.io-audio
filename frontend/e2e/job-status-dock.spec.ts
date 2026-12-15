@@ -108,11 +108,59 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844
     await navigation.getByRole('link', { name: 'Go to Audio' }).click();
     await expect(page.locator('#song-audio')).toBeFocused();
     expect(await audio.evaluate((element: HTMLAudioElement) => element.paused)).toBe(false);
+    if (viewport.width <= 390) {
+      const before = await audio.evaluate((element: HTMLAudioElement) => ({ src: element.currentSrc, time: element.currentTime }));
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+      try {
+        const swipe = async (dx: number, dy: number, cancel = false) => {
+          const box = (await navigation.boundingBox())!;
+          const x = box.x + box.width / 2, y = box.y + 8;
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx / 2, y: y + dy / 2 }] });
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx, y: y + dy }] });
+          await cdp.send('Input.dispatchTouchEvent', { type: cancel ? 'touchCancel' : 'touchEnd', touchPoints: [] });
+        };
+        await swipe(0, 15);
+        await expect(navigation).toBeVisible();
+        await swipe(60, 8);
+        await expect(navigation).toBeVisible();
+        await swipe(0, 45, true);
+        await expect(navigation).toBeVisible();
+        await swipe(0, 45);
+        await expect(navigation).toBeHidden();
+        const restore = page.getByRole('button', { name: 'Show output menu' });
+        await expect(restore).toBeVisible();
+        const box = (await restore.boundingBox())!;
+        expect(box.width).toBeGreaterThanOrEqual(44);
+        expect(box.height).toBeGreaterThanOrEqual(44);
+        expect(await audio.evaluate((element: HTMLAudioElement) => element.currentSrc)).toBe(before.src);
+        expect(await audio.evaluate((element: HTMLAudioElement, time: number) => !element.paused && element.currentTime >= time, before.time)).toBe(true);
+        await info.attach(`hidden-output-menu-${viewport.width}`, { body: await page.screenshot(), contentType: 'image/png' });
+        await restore.click();
+        await expect(navigation).toBeVisible();
+        await expect(navigation.getByRole('link', { name: 'Go to Audio' })).toBeFocused();
+      } finally {
+        await cdp.detach();
+      }
+    } else {
+      await navigation.getByRole('link', { name: 'Go to Audio' }).focus();
+      await page.keyboard.press('Escape');
+      await expect(navigation).toBeVisible();
+    }
     await info.attach(`outputs-navigation-${viewport.width}`, { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
     await page.evaluate(() => document.documentElement.requestFullscreen());
     await expect(navigation).toBeHidden();
     await page.evaluate(() => document.exitFullscreen());
     await expect(navigation).toBeVisible();
+    // Touch fullscreen exit can restore the scrolled output rather than the form.
+    await page.evaluate(() => window.scrollTo({ top: 0, left: 0, behavior: 'instant' }));
+    if (viewport.width <= 390) {
+      await expect.poll(() => page.evaluate(() => (
+        document.querySelector('.job-dock')!.getBoundingClientRect().bottom
+          <= document.querySelector('.workspace-action')!.getBoundingClientRect().top
+      ))).toBe(true);
+    }
     const geometry = await page.evaluate(() => {
       const dock = document.querySelector('.job-dock')!.getBoundingClientRect();
       const action = document.querySelector('.workspace-action')!.getBoundingClientRect();

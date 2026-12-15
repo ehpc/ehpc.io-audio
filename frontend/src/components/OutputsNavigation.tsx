@@ -13,29 +13,103 @@ const labels: Record<OutputTarget["kind"], string> = {
   audio: "Audio",
 };
 
+interface MenuGesture {
+  pointerId: number;
+  startX: number;
+  startY: number;
+}
+
 const OutputsNavigation: Component<{ targets: OutputTarget[]; visible: boolean }> = (props) => {
   let navigation: HTMLElement | undefined;
+  let restore: HTMLButtonElement | undefined;
+  let gesture: MenuGesture | undefined;
+  let suppressClickUntil = 0;
+  const [mobile, setMobile] = createSignal(false);
+  const [dismissed, setDismissed] = createSignal(false);
+  const [dragY, setDragY] = createSignal(0);
+  const collapsed = () => mobile() && dismissed();
+  const available = () => props.visible && props.targets.length > 0;
+  const resetGesture = () => {
+    const pointerId = gesture?.pointerId;
+    gesture = undefined;
+    setDragY(0);
+    if (pointerId !== undefined && navigation?.hasPointerCapture(pointerId)) navigation.releasePointerCapture(pointerId);
+  };
+  const dismiss = () => {
+    const focused = navigation?.contains(document.activeElement);
+    setDismissed(true);
+    if (focused) queueMicrotask(() => restore?.focus({ preventScroll: true }));
+  };
+  const startGesture = (event: PointerEvent) => {
+    if (!mobile() || !event.isPrimary || event.pointerType === "mouse" || event.button !== 0) return;
+    gesture = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY };
+  };
+  const moveGesture = (event: PointerEvent) => {
+    if (gesture?.pointerId !== event.pointerId) return;
+    const dy = event.clientY - gesture.startY;
+    if (dy > 8 && dy > Math.abs(event.clientX - gesture.startX) * 1.5) {
+      navigation!.setPointerCapture(event.pointerId);
+      setDragY(dy);
+      event.preventDefault();
+    }
+  };
+  const finishGesture = (event: PointerEvent) => {
+    if (gesture?.pointerId !== event.pointerId) return;
+    const dy = event.clientY - gesture.startY;
+    const dx = Math.abs(event.clientX - gesture.startX);
+    const dragged = dragY() > 0;
+    resetGesture();
+    if (dragged) suppressClickUntil = performance.now() + 350;
+    if (dy >= 36 && dy > dx * 1.5) dismiss();
+  };
+  createEffect(() => {
+    if (!mobile() || !available()) resetGesture();
+  });
   const [measuredHeight, setMeasuredHeight] = createSignal(0);
   createEffect(() => {
     const measured = measuredHeight();
-    const height = navigation?.getBoundingClientRect().height || measured;
-    document.documentElement.style.setProperty("--outputs-navigation-height", `${props.visible && props.targets.length ? height : 0}px`);
+    const element = collapsed() ? restore : navigation;
+    const height = element?.getBoundingClientRect().height || measured;
+    document.documentElement.style.setProperty("--outputs-navigation-height", `${available() ? height : 0}px`);
   });
   onMount(() => {
-    const update = () => setMeasuredHeight(navigation?.getBoundingClientRect().height ?? 0);
+    const preventSwipeClick = (event: MouseEvent) => {
+      if (performance.now() < suppressClickUntil) { event.preventDefault(); event.stopPropagation(); }
+    };
+    navigation?.addEventListener("click", preventSwipeClick, true);
+    const media = window.matchMedia?.("(max-width: 700px)");
+    const updateMobile = () => {
+      setMobile(media?.matches ?? false);
+      if (!media?.matches) setDismissed(false);
+    };
+    updateMobile();
+    media?.addEventListener("change", updateMobile);
+    const update = () => setMeasuredHeight((collapsed() ? restore : navigation)?.getBoundingClientRect().height ?? 0);
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
     if (navigation) observer?.observe(navigation);
+    if (restore) observer?.observe(restore);
     window.addEventListener("resize", update);
     update();
     onCleanup(() => {
       observer?.disconnect();
       window.removeEventListener("resize", update);
+      media?.removeEventListener("change", updateMobile);
+      navigation?.removeEventListener("click", preventSwipeClick, true);
       document.documentElement.style.removeProperty("--outputs-navigation-height");
     });
   });
 
   return (
-    <nav ref={navigation} class="outputs-navigation" aria-label="Song outputs" hidden={!props.visible || props.targets.length === 0}>
+    <>
+    <nav ref={navigation} class="outputs-navigation" aria-label="Song outputs" aria-description="Swipe down or press Escape to hide on mobile"
+      hidden={!available() || collapsed()} style={{ transform: dragY() ? `translateY(${dragY()}px)` : undefined }}
+      onPointerDown={startGesture} onPointerMove={moveGesture} onPointerUp={finishGesture}
+      onPointerCancel={resetGesture} onLostPointerCapture={event => {
+        if (event.target === navigation) resetGesture();
+      }}
+      onKeyDown={event => {
+        if (mobile() && event.key === "Escape") { event.preventDefault(); event.stopPropagation(); dismiss(); }
+      }}>
       <For each={props.targets}>{(target) => (
         <a href={`#${target.id}`} aria-label={`Go to ${labels[target.kind]}`} onClick={(event) => {
           event.preventDefault();
@@ -51,6 +125,12 @@ const OutputsNavigation: Component<{ targets: OutputTarget[]; visible: boolean }
         </a>
       )}</For>
     </nav>
+    <button ref={restore} type="button" class="outputs-navigation-restore" aria-label="Show output menu"
+      title="Show output menu" hidden={!available() || !collapsed()} onClick={() => {
+        setDismissed(false);
+        queueMicrotask(() => navigation?.querySelector("a")?.focus({ preventScroll: true }));
+      }}>⌃</button>
+    </>
   );
 };
 

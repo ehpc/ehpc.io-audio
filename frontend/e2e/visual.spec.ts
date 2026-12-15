@@ -1243,6 +1243,17 @@ for (const viewport of [mobile, desktop]) {
       await selector.evaluate(node => node.scrollIntoView({ block: 'center' }));
       await page.screenshot({ path: info.outputPath(`stem-version-${viewport.width}.png`), animations: 'disabled' });
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      if (viewport.width === mobile.width) {
+        const navigation = page.getByRole('navigation', { name: 'Song outputs' });
+        await navigation.getByRole('link').first().focus();
+        await page.keyboard.press('Escape');
+        await expect(navigation).toBeHidden();
+        const restore = page.getByRole('button', { name: 'Show output menu' });
+        await expect(restore).toBeFocused();
+        await compare(restore, info, 'mobile-output-menu-restore.png');
+        await restore.click();
+        await expect(navigation).toBeVisible();
+      }
     } finally {
       if (songId) await page.request.delete(`/api/songs/${songId}`, { headers: { Origin: process.env.E2E_BASE_URL! } });
     }

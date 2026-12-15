@@ -35,4 +35,25 @@ describe("OutputsNavigation", () => {
     const empty = render(() => <OutputsNavigation targets={[]} visible />);
     expect(empty.container.querySelector("nav")).toHaveAttribute("hidden");
   });
+  it("can hide and restore the mobile menu without moving or replacing media", async () => {
+    vi.stubGlobal("matchMedia", vi.fn().mockReturnValue({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    try {
+      const { container } = render(() => <>
+        <OutputsNavigation targets={targets} visible />
+        <audio aria-label="Current song audio" />
+      </>);
+      const audio = container.querySelector("audio");
+      const link = screen.getByRole("link", { name: "Go to Lyrics" });
+      link.focus();
+      await userEvent.keyboard("{Escape}");
+      expect(screen.queryByRole("navigation", { name: "Song outputs" })).not.toBeInTheDocument();
+      const restore = screen.getByRole("button", { name: "Show output menu" });
+      expect(restore).toHaveFocus();
+      await userEvent.click(restore);
+      expect(screen.getByRole("link", { name: "Go to Lyrics" })).toHaveFocus();
+      expect(container.querySelector("audio")).toBe(audio);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

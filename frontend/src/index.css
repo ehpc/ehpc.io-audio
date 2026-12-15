@@ -245,13 +245,19 @@
 .processing-results { margin-top: 32px; }
 .workspace-tabs, .action-summary { display: none; }
 /* Reserve the measured dock and sticky action, including wrapped text and safe areas. */
-html:has(.job-dock), html:has(.outputs-navigation:not([hidden])) { scroll-padding-bottom: calc(var(--job-dock-height, 0px) + var(--job-action-height, 0px) + var(--outputs-navigation-height, 0px) + 40px + env(safe-area-inset-bottom, 0px)); }
-.app-shell:has(.job-dock), .app-shell:has(.outputs-navigation:not([hidden])) { padding-bottom: calc(var(--job-dock-height, 0px) + var(--job-action-height, 0px) + var(--outputs-navigation-height, 0px) + 40px + env(safe-area-inset-bottom, 0px)); }
+html:has(.job-dock), html:has(.outputs-navigation:not([hidden])), html:has(.outputs-navigation-restore:not([hidden])) { scroll-padding-bottom: calc(var(--job-dock-height, 0px) + var(--job-action-height, 0px) + var(--outputs-navigation-height, 0px) + 40px + env(safe-area-inset-bottom, 0px)); }
+.app-shell:has(.job-dock), .app-shell:has(.outputs-navigation:not([hidden])), .app-shell:has(.outputs-navigation-restore:not([hidden])) { padding-bottom: calc(var(--job-dock-height, 0px) + var(--job-action-height, 0px) + var(--outputs-navigation-height, 0px) + 40px + env(safe-area-inset-bottom, 0px)); }
 .outputs-navigation { position: fixed; z-index: 19; left: max(16px, env(safe-area-inset-left, 0px)); bottom: calc(var(--job-dock-height, 0px) + var(--job-action-height, 0px) + 32px + env(safe-area-inset-bottom, 0px)); display: flex; flex-wrap: wrap; gap: 6px; max-width: min(100vw - 32px, 520px); padding: 6px; border: 1px solid hsl(var(--border)); border-radius: 12px; background: hsl(var(--card)); box-shadow: 0 4px 16px #0005; }
 .outputs-navigation[hidden] { display: none; }
 .outputs-navigation a { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 44px; min-height: 44px; padding: 6px 10px; border-radius: 8px; color: hsl(var(--foreground)); background: hsl(var(--secondary)); text-decoration: none; }
 .outputs-navigation a:focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: 2px; }
 @media (max-width: 700px) { .outputs-navigation { right: max(10px, env(safe-area-inset-right, 0px)); left: max(10px, env(safe-area-inset-left, 0px)); bottom: calc(var(--job-dock-height, 0px) + var(--job-action-height, 0px) + 32px + env(safe-area-inset-bottom, 0px)); justify-content: space-around; } }
+.outputs-navigation-restore { display: none; }
+@media (max-width: 700px) {
+  .outputs-navigation { touch-action: pan-x; }
+  .outputs-navigation-restore:not([hidden]) { display: flex; align-items: center; justify-content: center; position: fixed; z-index: 19; right: max(10px, env(safe-area-inset-right, 0px)); bottom: calc(var(--job-dock-height, 0px) + var(--job-action-height, 0px) + 32px + env(safe-area-inset-bottom, 0px)); width: 44px; height: 44px; border: 1px solid hsl(var(--border)); border-radius: 12px; background: hsl(var(--card)); color: hsl(var(--foreground)); }
+  .outputs-navigation-restore:focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: 2px; }
+}
 .job-dock { position: fixed; z-index: 20; right: max(16px, env(safe-area-inset-right, 0px)); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); width: min(440px, calc(100vw - 32px)); display: flex; align-items: center; gap: 14px; padding: 14px 16px; border: 1px solid #50633b; border-radius: 12px; background: #151c19; box-shadow: 0 8px 24px #0008; }
 .job-dock[data-dismissible] { touch-action: pan-y; }
 .job-dock[data-dismissible] .job-dock-copy { user-select: none; }
