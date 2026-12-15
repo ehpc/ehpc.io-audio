@@ -229,6 +229,13 @@ export interface ReferenceCorrectionDTO {
   end_s: number;
 }
 
+export interface TokenSupportDTO {
+  supported_frames: number;
+  supported_tokens: number;
+  total_tokens: number;
+  supported_latin_frames: number;
+}
+
 export interface RecognitionChunkDTO {
   input_start_s: number;
   input_end_s: number;
@@ -243,6 +250,9 @@ export interface RecognitionChunkDTO {
   alternative_language?: string | null;
   raw_score?: number | null;
   alternative_score?: number | null;
+  raw_support?: TokenSupportDTO | null;
+  alternative_support?: TokenSupportDTO | null;
+  support_frame_s?: number | null;
 }
 
 export interface UntimedRecognitionDTO {

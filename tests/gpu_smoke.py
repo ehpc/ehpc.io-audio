@@ -29,6 +29,7 @@ def gpu_context(root: Path) -> ProcessingContext:
             "audio-separator-v2",
             "audio-inference-v3",
             "audio-inference-v4",
+            "audio-inference-v5",
             PRODUCTION_APP_NAME,
         }
         or os.environ.get("MODAL_APP_NAME") != config.MODAL_APP_NAME

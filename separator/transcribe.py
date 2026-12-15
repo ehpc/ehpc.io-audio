@@ -9,7 +9,9 @@ candidate text to audio; failed/unsupported alignment never invents timestamps.
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import replace
+from difflib import SequenceMatcher
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -62,18 +64,36 @@ def _load_aligner(model_cache: Path) -> VocalAligner:
     return VocalAligner(model_cache)
 
 
+def _hangul(text: str) -> str:
+    return "".join(char for char in text if "\uac00" <= char <= "\ud7a3")
+
+
+def _repeated_latin(text: str) -> bool:
+    words = re.findall(r"[a-z]+", text.lower())
+    # Limit mixed-script challenges to dominant repeated phrases, not ordinary
+    # code-switching. Repetition alone is not evidence for replacing lyrics.
+    return any(
+        sum(
+            words[i : i + size] == words[start : start + size]
+            for i in range(start, len(words) - size + 1, size)
+        )
+        * size
+        >= max(3 * size, len(words) * 0.75)
+        for size in range(1, min(6, len(words) // 3 + 1))
+        for start in range(size)
+    )
+
+
 def _korean_challenge_indices(chunks: list[RecognitionChunk]) -> list[int]:
-    """Challenge Latin-only windows only after repeated independent Hangul evidence."""
-    counts = [
-        sum("\uac00" <= char <= "\ud7a3" for char in chunk.text) for chunk in chunks
-    ]
+    """Challenge suspect windows only after repeated independent Hangul evidence."""
+    counts = [len(_hangul(chunk.text)) for chunk in chunks]
     if sum(count >= 8 for count in counts) < 3 or sum(counts) < 40:
         return []
     return [
         index
         for index, chunk in enumerate(chunks)
-        if counts[index] == 0
-        and sum(char.isascii() and char.isalpha() for char in chunk.text) >= 8
+        if sum(char.isascii() and char.isalpha() for char in chunk.text) >= 8
+        and (counts[index] == 0 or _repeated_latin(chunk.text))
     ]
 
 
@@ -90,31 +110,72 @@ def _choose_korean_hypotheses(
     for index, alternative in zip(indices, alternatives, strict=True):
         chunk = chunks[index]
         start, end = windows[index]
-        emission, _ = aligner.emissions(audio[start:end])
+        emission, frame_s = aligner.emissions(audio[start:end])
         raw_score = aligner.log_score(emission, chunk.text)
         alternative_score = aligner.log_score(emission, alternative.text)
-        # CTC scores are per input frame, not calibrated probabilities. Require
-        # substantial evidence and a Korean-script hypothesis; an empty or
-        # unscorable candidate never replaces the original.
+        raw_hangul = _hangul(chunk.text)
+        alternative_hangul = _hangul(alternative.text)
         finite = math.isfinite(raw_score) and math.isfinite(alternative_score)
-        accept = (
-            finite
-            and any("\uac00" <= char <= "\ud7a3" for char in alternative.text)
-            and (alternative_score - raw_score) * emission.shape[0] >= 10
-        )
+        if raw_hangul:
+            matcher = SequenceMatcher(
+                None, raw_hangul, alternative_hangul, autojunk=False
+            )
+            retained = sum(block.size for block in matcher.get_matching_blocks())
+            comparable_mixed = retained >= 0.9 * len(raw_hangul)
+        else:
+            comparable_mixed = True
+        raw_support = alt_support = None
+        accept = False
+        if finite and alternative_hangul and comparable_mixed:
+            raw_support, alt_support = aligner.compare_token_support(
+                emission, chunk.text, alternative.text
+            )
+            raw_frames = raw_support.supported_frames
+            raw_tokens = raw_support.total_tokens
+            alt_frames = alt_support.supported_frames
+            alt_tokens = alt_support.supported_tokens
+            total_tokens = alt_support.total_tokens
+            # Do not discard any supported Latin from a mixed passage.
+            # Forced labels count only where they beat blank and every other
+            # non-wildcard label; arbitrary extra text gains no blank support.
+            support_win = (
+                total_tokens > 0
+                and alt_tokens / total_tokens >= 0.30
+                and alt_frames >= 1.5 * raw_frames
+                and (alt_frames - raw_frames) * frame_s >= 0.5
+            )
+            # Whole-window CTC scores are comparable only for similarly sized
+            # targets. Require both an actual CTC gain and nonblank support.
+            comparable_win = (
+                raw_tokens > 0
+                and 0.65 * raw_tokens <= total_tokens <= 1.5 * raw_tokens
+                and alt_tokens / total_tokens >= 0.15
+                and alt_frames >= raw_frames
+                and alt_frames * frame_s >= 0.3
+                and (alternative_score - raw_score) * emission.shape[0] >= 10
+            )
+            accept = (
+                (not raw_hangul or raw_support.supported_latin_frames == 0)
+                and (support_win or comparable_win)
+            )
         selected[index] = replace(
             chunk,
             text=alternative.text if accept else chunk.text,
             language=alternative.language if accept else chunk.language,
             raw_text=chunk.text,
             raw_language=chunk.language,
-            language_policy="korean-acoustic-comparison-v1",
+            language_policy="korean-acoustic-comparison-v2",
             alternative_text=alternative.text,
             alternative_language=alternative.language,
             raw_score=raw_score if math.isfinite(raw_score) else None,
             alternative_score=alternative_score
             if math.isfinite(alternative_score)
             else None,
+            raw_support=raw_support._asdict() if raw_support is not None else None,
+            alternative_support=alt_support._asdict()
+            if alt_support is not None
+            else None,
+            support_frame_s=frame_s if raw_support is not None else None,
         )
     return selected
 

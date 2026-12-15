@@ -45,6 +45,7 @@ def _deployment_settings() -> tuple[str, GPUSelection]:
             "audio-separator-v2",
             "audio-inference-v3",
             "audio-inference-v4",
+            "audio-inference-v5",
             PRODUCTION_APP_NAME,
         }
     ):

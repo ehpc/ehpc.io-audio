@@ -6,7 +6,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from itertools import pairwise
 from math import isfinite
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, NamedTuple
 
 if TYPE_CHECKING:
     from separator.lyrics_reference import ReferenceReview
@@ -73,6 +73,15 @@ class TranscriptWord:
             raise ValueError("Invalid transcript word")
 
 
+class TokenSupport(NamedTuple):
+    """Forced-aligned labels supported by the best non-wildcard CTC label."""
+
+    supported_frames: int
+    supported_tokens: int
+    total_tokens: int
+    supported_latin_frames: int
+
+
 @dataclass(frozen=True)
 class RecognitionChunk:
     """Selected ASR hypothesis and input bounds, NOT sung-word timestamps."""
@@ -90,6 +99,9 @@ class RecognitionChunk:
     alternative_language: str | None = None
     raw_score: float | None = None
     alternative_score: float | None = None
+    raw_support: dict[str, int] | None = None
+    alternative_support: dict[str, int] | None = None
+    support_frame_s: float | None = None
 
 
 @dataclass(frozen=True)

@@ -13,7 +13,7 @@ import torchaudio  # ty: ignore[unresolved-import]
 import uroman  # ty: ignore[unresolved-import]
 
 from separator.cache_versions import ASR_SAMPLE_RATE as SAMPLE_RATE
-from separator.lyrics import TranscriptWord
+from separator.lyrics import TokenSupport, TranscriptWord
 from separator.lyrics_reference import tokens
 
 
@@ -55,6 +55,43 @@ class VocalAligner:
         constrained[:first, 1 : self.star_index] = -10000
         constrained[last:, 1 : self.star_index] = -10000
         return self.align(constrained, frame_s, text, offset_s)
+
+    @torch.inference_mode()
+    def compare_token_support(
+        self, emission, raw: str, alternative: str
+    ) -> tuple[TokenSupport, TokenSupport]:
+        """Count forced tokens supported by the frame-wise best CTC label.
+
+        Forced alignment alone can place arbitrary text on blank frames. Count
+        only frames where the aligned token actually wins over blank and every
+        other non-wildcard label. These are acoustic observations, not a
+        calibrated probability that the recognized words are correct.
+        """
+        best = emission[:, : self.star_index].argmax(dim=-1).cpu().tolist()
+
+        def support(text: str) -> TokenSupport:
+            originals = tokens(text)
+            romanized = self._romanized(text)
+            if not romanized or any(not word for word in romanized):
+                return TokenSupport(0, 0, 0, 0)
+            spans = self.aligner(
+                emission, self.tokenizer(["*", *romanized, "*"])
+            )[1:-1]
+            frames = supported = total = latin_frames = 0
+            for original, word in zip(originals, spans, strict=True):
+                for unit in word:
+                    total += 1
+                    matches = sum(
+                        best[frame] == unit.token
+                        for frame in range(unit.start, unit.end)
+                    )
+                    frames += matches
+                    if original.isascii():
+                        latin_frames += matches
+                    supported += matches > 0
+            return TokenSupport(frames, supported, total, latin_frames)
+
+        return support(raw), support(alternative)
 
     @torch.inference_mode()
     def log_score(self, emission, text: str) -> float:

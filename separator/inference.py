@@ -11,7 +11,7 @@ type JSONValue = (
 )
 type Operation = Literal["separation", "recognition", "alignment", "pitch", "structure"]
 OPERATIONS = frozenset(get_args(Operation.__value__))
-PRODUCTION_APP_NAME = "audio-inference-v5"
+PRODUCTION_APP_NAME = "audio-inference-v6"
 
 
 @dataclass(frozen=True)
