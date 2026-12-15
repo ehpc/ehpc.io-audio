@@ -30,7 +30,7 @@ from backend.source_identity import source_identity
 from separator.artifact_cache import async_locked
 from separator.audio import transposed_key
 from separator.lyrics import transcript_export_text
-from separator.pitch import pitch_from_json, pitch_to_json
+from separator.pitch import pitch_from_json, pitch_to_json, respell_analysis
 from separator.pitched_lyrics import pitched_lyrics_document, pitched_lyrics_text
 from separator.pitched_lyrics_odt import MIME_TYPE, pitched_lyrics_odt
 
@@ -291,8 +291,12 @@ async def get_pitch(
         or job.pitch_json is None
     ):
         raise HTTPException(404, "pitch analysis not found")
-    # The same canonical payload backs the browser, history, and JSON download.
-    content = pitch_to_json(pitch_from_json(job.pitch_json))
+    content = pitch_to_json(
+        respell_analysis(
+            pitch_from_json(job.pitch_json),
+            transposed_key(job.original_key, job.options.pitch_semitones),
+        )
+    )
     name = quote(
         lyrics_filename(job.title, job_id).removesuffix("lyrics.txt") + "pitch.json"
     )
@@ -315,7 +319,7 @@ async def download_pitched_lyrics(
         raise HTTPException(404, "pitched lyrics not found")
     analysis = pitch_from_json(job.pitch_json)
     track = next((item for item in analysis.tracks if item.label == label), None)
-    if track is None:
+    if track is None or track.label == "bass":
         raise HTTPException(404, "pitched lyrics not found")
     assert job.transcript is not None
     filename = pitched_lyrics_filename(job.title, job_id, label, job.options)

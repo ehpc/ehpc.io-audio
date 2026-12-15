@@ -56,7 +56,7 @@ test('real full-song per-stem notes and sung words seek, zoom, persist and stay 
   const { detail, variant, id, job } = await completedPitch(page, submission, 1.25, 125);
   expect(detail.summary.original_work_id).not.toBeNull();
   const analysis = job!.pitch!;
-  expect(analysis.tracks.map(track => track.label)).toEqual(['vocals', 'lead', 'backing']);
+  expect(analysis.tracks.map(track => track.label)).toEqual(['vocals', 'lead', 'backing', 'bass']);
   expect(analysis.source_duration_s).toBeGreaterThan(141);
   expect(analysis.source_duration_s).toBeLessThan(142);
   expect(analysis.duration_s).toBeCloseTo(analysis.source_duration_s / 1.25, 5);
@@ -222,7 +222,7 @@ test('API pitch analysis publishes drums and vocals mix while retaining recovera
   const mix = variant.outputs.find(output => output.identity === 'mix:drums,vocals');
   expect(mix).toBeDefined();
   expect(job!.transcript).toBeNull();
-  expect(job!.pitch!.tracks.map(track => track.label)).toEqual(['vocals']);
+  expect(job!.pitch!.tracks.map(track => track.label)).toEqual(['vocals', 'bass']);
   expect(job!.pitch!.tracks[0].notes.some(note => note.start_s < 4.5 && note.end_s > 2.5)).toBe(true);
   expect(job!.pitch!.word_alignment).toBeNull();
   await page.reload();

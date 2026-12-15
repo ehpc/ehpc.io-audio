@@ -523,7 +523,7 @@ describe("SubmitForm", () => {
     const help = screen.getByRole("button", { name: "Why Split drums, bass & other instruments is included" });
     help.focus();
     expect(screen.getByRole("tooltip")).toBeVisible();
-    expect(help).toHaveAccessibleDescription(/drums-only and Drums \+ Vocals backing tracks.*Drums, bass and other instruments.*downloads/);
+    expect(help).toHaveAccessibleDescription(/Drums, Bass, Drums \+ Vocals and Bass \+ Vocals backing tracks.*Drums, bass and other instruments.*downloads/);
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("tooltip")).toBeNull();
     expect(screen.getByRole("checkbox", { name: "Split drums, bass & other instruments", exact: true })).toBeDisabled();

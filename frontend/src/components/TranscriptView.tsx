@@ -4,9 +4,12 @@ import { lyricsDownloadUrl, lyricsJsonDownloadUrl } from "~/api";
 import LearnLyricsDialog from "~/components/LearnLyricsDialog";
 import OutputIcon from "~/components/OutputIcon";
 import CopyLyricsButton from "~/components/CopyLyricsButton";
+import LyricDisplayControls from "~/components/LyricDisplayControls";
+import { LyricDisplayProvider, useLyricDisplay } from "~/lib/lyricDisplay";
 
 const TranscriptView: Component<{ job: JobDTO; compact?: boolean }> = (props) => {
   const transcript = () => props.job.transcript;
+  const display = useLyricDisplay(() => props.job);
   const content = () => (
     <>
       <p class="text-xs text-muted-foreground">Original audio timestamps</p>
@@ -14,7 +17,7 @@ const TranscriptView: Component<{ job: JobDTO; compact?: boolean }> = (props) =>
         <p class="text-sm text-muted-foreground">No speech was recognized.</p>
       </Show>
       <Show when={transcript()?.timestamped_text}>
-        {(text) => <pre aria-label="Timestamped lyrics" class="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted p-3 font-mono text-sm leading-relaxed">{text()}</pre>}
+        <pre aria-label="Timestamped lyrics" class="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted p-3 font-mono text-sm leading-relaxed">{display.transcriptText()}</pre>
       </Show>
       <Show when={transcript()}>
         <details>
@@ -87,11 +90,15 @@ const TranscriptView: Component<{ job: JobDTO; compact?: boolean }> = (props) =>
       <Show when={(transcript()?.recognition_chunks?.length ?? 0) > 0}>
         <details>
           <summary class="flex min-h-11 cursor-pointer items-center text-sm font-medium text-primary">Raw independent recognition (input windows, not lyric timestamps)</summary>
-          <p class="text-xs text-muted-foreground">Unprompted model text is retained even when alignment fails. Padded input windows can overlap; their bounds are not sung-word onset/offset estimates.</p>
+          <p class="text-xs text-muted-foreground">Original unprompted text and acoustically checked language alternatives are retained. Input bounds are not sung-word onset/offset estimates.</p>
           <For each={transcript()?.recognition_chunks}>{chunk => (
             <div class="rounded border border-border p-2 text-sm">
-              <p class="text-xs text-muted-foreground">Input {chunk.input_start_s.toFixed(2)}–{chunk.input_end_s.toFixed(2)}s · ownership {chunk.ownership_start_s.toFixed(2)}–{chunk.ownership_end_s.toFixed(2)}s · {chunk.language || "No language detected"}</p>
-              <p class="whitespace-pre-wrap break-words">{chunk.text || "No text recognized."}</p>
+              <p class="text-xs text-muted-foreground">Input {chunk.input_start_s.toFixed(2)}–{chunk.input_end_s.toFixed(2)}s · ownership {chunk.ownership_start_s.toFixed(2)}–{chunk.ownership_end_s.toFixed(2)}s · {(chunk.raw_language ?? chunk.language) || "No language detected"}</p>
+              <p class="whitespace-pre-wrap break-words">{(chunk.raw_text ?? chunk.text) || "No text recognized."}</p>
+              <Show when={chunk.alternative_text != null}>
+                <p class="whitespace-pre-wrap break-words">Language alternative ({chunk.alternative_language}): {chunk.alternative_text}</p>
+                <p class="text-xs text-muted-foreground">Policy: {chunk.language_policy}. Acoustic scores: {chunk.raw_score?.toFixed(4)} / {chunk.alternative_score?.toFixed(4)}; not correctness probabilities. Selected language: {chunk.language}.</p>
+              </Show>
             </div>
           )}</For>
         </details>
@@ -104,15 +111,16 @@ const TranscriptView: Component<{ job: JobDTO; compact?: boolean }> = (props) =>
     </>
   );
   return (
-    <section
+    <LyricDisplayProvider job={props.job} display={display}><section
       class={props.compact ? "space-y-2 border-t border-border pt-3" : "space-y-3"}
       aria-label="Lyrics transcript"
       onClick={(event) => { if (props.compact) event.stopPropagation(); }}
     >
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h3 class="flex items-center gap-2 text-base font-semibold"><OutputIcon kind="lyrics" label="lyrics" /> Lyrics</h3>
-        <CopyLyricsButton text={transcript()?.timestamped_text ?? ""} />
+        <CopyLyricsButton text={display.transcriptText()} />
       </div>
+      <LyricDisplayControls display={display} />
       <div class="flex min-w-0 flex-wrap items-center gap-2">
         <Show when={!props.compact}><LearnLyricsDialog job={props.job} /></Show>
         <a href={lyricsDownloadUrl(props.job.id, props.job.result_revision)} download=""
@@ -129,7 +137,7 @@ const TranscriptView: Component<{ job: JobDTO; compact?: boolean }> = (props) =>
       <Show when={!props.compact}>
         {content()}
       </Show>
-    </section>
+    </section></LyricDisplayProvider>
   );
 };
 

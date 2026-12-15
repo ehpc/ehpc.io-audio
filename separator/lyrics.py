@@ -75,7 +75,7 @@ class TranscriptWord:
 
 @dataclass(frozen=True)
 class RecognitionChunk:
-    """Raw, unprompted ASR with input-window bounds, NOT sung-word timestamps."""
+    """Selected ASR hypothesis and input bounds, NOT sung-word timestamps."""
 
     input_start_s: float
     input_end_s: float
@@ -83,6 +83,13 @@ class RecognitionChunk:
     ownership_end_s: float
     text: str
     language: str
+    raw_text: str | None = None
+    raw_language: str | None = None
+    language_policy: str | None = None
+    alternative_text: str | None = None
+    alternative_language: str | None = None
+    raw_score: float | None = None
+    alternative_score: float | None = None
 
 
 @dataclass(frozen=True)

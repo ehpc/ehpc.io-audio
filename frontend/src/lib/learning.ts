@@ -19,3 +19,10 @@ export function studyHint(text: string, level: LearningHint): string {
   const visible = level === "partial" ? Math.ceil(clusters.length / 2) : level === "first" ? 1 : 0;
   return clusters.slice(0, visible).join("") + "•".repeat(Math.max(1, clusters.length - visible));
 }
+
+export function lyricHint(text: string, hint: LearningHint | undefined): string {
+  if (!hint || hint === "full") return text;
+  return studyParts(text).map(part => part.word ? studyHint(part.text, hint)
+    : hint === "hidden" ? Array.from(graphemes.segment(part.text), item => /^\s+$/u.test(item.segment) ? item.segment : "•").join("")
+      : part.text).join("");
+}

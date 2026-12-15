@@ -7,7 +7,7 @@ import { noteName } from "~/lib/pitchNotes";
 type MicrophoneState = "off" | "pending" | "listening";
 const CENTS_LIMIT = 25;
 
-const MicrophoneTuner: Component<{ onSample?: (pitch: MicrophonePitch | null, listening: boolean) => void }> = props => {
+const MicrophoneTuner: Component<{ onSample?: (pitch: MicrophonePitch | null, listening: boolean) => void; musicalKey?: string | null }> = props => {
   const [state, setState] = createSignal<MicrophoneState>("off");
   const [pitch, setPitch] = createSignal<MicrophonePitch | null>(null);
   const [error, setError] = createSignal("");
@@ -179,7 +179,7 @@ const MicrophoneTuner: Component<{ onSample?: (pitch: MicrophonePitch | null, li
     <div class="mic-tuner-display">
       <div class="mic-tuner-reading">
         <Show when={pitch()} fallback={<span>{state() === "pending" ? "Waiting for microphone…" : state() === "listening" ? "Listening for a clear note…" : "Microphone off"}</span>}>
-          {value => <><strong>{noteName(value().midi)}</strong><span>{value().cents > 0 ? "+" : ""}{value().cents} cents</span></>}
+          {value => <><strong>{noteName(value().midi, props.musicalKey)}</strong><span>{value().cents > 0 ? "+" : ""}{value().cents} cents</span></>}
         </Show>
       </div>
       <div class="mic-tuner-scale" aria-hidden="true">

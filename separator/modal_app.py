@@ -12,7 +12,7 @@ from pathlib import Path
 
 import modal
 
-from separator.inference import InferenceRequest
+from separator.inference import PRODUCTION_APP_NAME, InferenceRequest
 from separator.inference_transport import (
     TRANSFER_MOUNT,
     InferenceTransferError,
@@ -32,7 +32,7 @@ def _deployment_settings() -> tuple[str, GPUSelection]:
     """Keep production fixed; alternatives are isolated opt-ins."""
     test_gpu = os.environ.get("MODAL_TEST_GPU")
     if test_gpu is None:
-        return "audio-inference-v4", "L40S"
+        return PRODUCTION_APP_NAME, "L40S"
     if test_gpu not in {"L4", "L40S", GPU_POOL_SELECTOR}:
         raise ValueError("Unsupported MODAL_TEST_GPU")
     target = os.environ.get("MODAL_APP_NAME", "")
@@ -45,6 +45,7 @@ def _deployment_settings() -> tuple[str, GPUSelection]:
             "audio-separator-v2",
             "audio-inference-v3",
             "audio-inference-v4",
+            PRODUCTION_APP_NAME,
         }
     ):
         raise ValueError(

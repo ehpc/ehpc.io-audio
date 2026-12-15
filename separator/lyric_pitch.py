@@ -226,6 +226,8 @@ def lyric_pitch_lines(
         word_tracks: dict[int, list[LyricPitchTrack]] = {token: [] for token in spans}
         line_tracks = []
         for track_index, track in enumerate(analysis.tracks):
+            if track.label == "bass":
+                continue
             assigned: set[int] = set()
             for token, span in sorted(spans.items()):
                 if span.origin == "measured":

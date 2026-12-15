@@ -7,7 +7,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from backend import config, modal_client
-from separator.inference import InferenceRequest
+from separator.inference import PRODUCTION_APP_NAME, InferenceRequest
 from separator.inference_transport import InferenceTransferError
 from separator.modal_app import GPU_POOL_SELECTOR, TIMEOUT
 from separator.prepare_models import ensure_prepared
@@ -29,6 +29,7 @@ def gpu_context(root: Path) -> ProcessingContext:
             "audio-separator-v2",
             "audio-inference-v3",
             "audio-inference-v4",
+            PRODUCTION_APP_NAME,
         }
         or os.environ.get("MODAL_APP_NAME") != config.MODAL_APP_NAME
         or os.environ.get("MODAL_TEST_GPU") not in {"L4", "L40S", GPU_POOL_SELECTOR}

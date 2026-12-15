@@ -15,8 +15,12 @@ SAMPLE_RATE = 16000
 type CompletedVoiceEvent = tuple[float, float, int, str]
 
 
-def _source_notes(events: Iterable[CompletedVoiceEvent], duration: float) -> list[dict]:
-    """Keep actual completed voice events within the unpadded source duration."""
+def _source_notes(
+    events: Iterable[CompletedVoiceEvent],
+    duration: float,
+    instruments: tuple[str, ...] = ("voice",),
+) -> list[dict]:
+    """Keep completed notes within the unpadded source duration."""
     notes = []
     for start, end, midi, instrument in events:
         if (
@@ -27,8 +31,8 @@ def _source_notes(events: Iterable[CompletedVoiceEvent], duration: float) -> lis
             or not 0 <= midi <= 127
         ):
             raise ValueError("Invalid MuScriptor voice note")
-        if instrument != "voice":
-            raise ValueError("MuScriptor returned a non-voice note")
+        if instrument not in instruments:
+            raise ValueError("MuScriptor returned an unexpected instrument note")
         end = min(end, duration)
         if start < duration and end > start:
             notes.append({"start_s": start, "end_s": end, "midi": midi})
@@ -46,8 +50,12 @@ def _load_pitch_audio(source: Path):
     return audio, audio.shape[-1] / SAMPLE_RATE
 
 
-def predict_pitch(source: Path, model_cache: Path, *, device: str = "cuda") -> bytes:
-    """Transcribe one uncut source, retaining all overlapping voice notes."""
+def predict_pitch(
+    source: Path, model_cache: Path, *, device: str = "cuda", instrument: str = "voice"
+) -> bytes:
+    """Transcribe one uncut source using the requested instrument groups."""
+    groups = {"voice": ("voice",), "bass": ("acoustic_bass", "electric_bass")}
+    instruments = groups[instrument]
     import torch  # ty: ignore[unresolved-import]
     from muscriptor.events import NoteEndEvent  # ty: ignore[unresolved-import]
     from muscriptor.transcription_model import (  # ty: ignore[unresolved-import]
@@ -70,14 +78,14 @@ def predict_pitch(source: Path, model_cache: Path, *, device: str = "cuda") -> b
         )
         for event in model.transcribe(
             (audio, SAMPLE_RATE),
-            instruments=["voice"],
+            instruments=list(instruments),
             batch_size=1,
             prelude_forcing=False,
         )
         if isinstance(event, NoteEndEvent)
     )
     with torch.inference_mode():
-        notes = _source_notes(events, duration)
+        notes = _source_notes(events, duration, instruments)
     return json.dumps(
         {"duration_s": duration, "notes": notes}, allow_nan=False
     ).encode()

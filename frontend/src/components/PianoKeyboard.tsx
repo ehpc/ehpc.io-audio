@@ -9,6 +9,7 @@ interface PianoKeyboardProps {
   rangeNotes: PitchNoteDTO[];
   position: number;
   playing: boolean;
+  musicalKey?: string | null;
 }
 
 
@@ -141,7 +142,7 @@ const PianoKeyboard: Component<PianoKeyboardProps> = (props) => {
       <div class="piano-keys" style={{ width: `${layout().width}px`, "margin-inline": "auto", "--piano-white-width": `${PIANO_WHITE_WIDTH}px`, "--piano-black-width": `${PIANO_BLACK_WIDTH}px` }}>
         <For each={layout().keys}>{key => <button type="button"
           classList={{ "piano-key": true, "piano-key-black": key.black, "piano-key-white": !key.black, "piano-key-active": held().has(key.midi) || active().has(key.midi) }}
-          style={{ left: `${key.left - layout().left}px` }} aria-label={`Piano ${noteName(key.midi)}`}
+          style={{ left: `${key.left - layout().left}px` }} aria-label={`Piano ${noteName(key.midi, props.musicalKey)}`}
           aria-pressed={held().has(key.midi) || active().has(key.midi)}
           onPointerDown={event => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); press(`p${event.pointerId}`, key.midi); }}
           onPointerUp={event => release(`p${event.pointerId}`)}
@@ -150,7 +151,7 @@ const PianoKeyboard: Component<PianoKeyboardProps> = (props) => {
           on:keydown={event => { if (event.key === " " || event.key === "Enter") { event.preventDefault(); event.stopPropagation(); if (!event.repeat) press(`k${key.midi}:${event.key}`, key.midi); } }}
           on:keyup={event => { if (event.key === " " || event.key === "Enter") { event.preventDefault(); event.stopPropagation(); release(`k${key.midi}:${event.key}`); } }}
           onBlur={() => { release(`k${key.midi}: `); release(`k${key.midi}:Enter`); }}
-        >{!key.black && noteName(key.midi)}</button>}</For>
+        >{!key.black && noteName(key.midi, props.musicalKey)}</button>}</For>
       </div>
     </div>
     <Show when={error()}><p class="piano-error" role="alert">{error()}</p></Show>

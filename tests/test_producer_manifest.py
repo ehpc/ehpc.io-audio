@@ -70,13 +70,22 @@ def prepared(tmp_path):
     }
     versions["STRUCTURE_SHA256"] = sha(contents["structure/model.safetensors"])
     decoder = sha(b"synthetic executable and shared library revision")
+    asr_packages = installed(
+        tuple(
+            dict.fromkeys(
+                (*cache_versions.ASR_PACKAGES, *cache_versions.ALIGNMENT_PACKAGES)
+            )
+        )
+    )
     manifest = ProducerManifest(
         image_id="synthetic-test-image",
         separator=RuntimeManifest(installed(SEPARATOR_PACKAGES), decoder),
         asr=RuntimeManifest(
-            installed(cache_versions.ASR_PACKAGES),
+            {name: asr_packages[name] for name in cache_versions.ASR_PACKAGES},
             decoder,
-            alignment_packages=installed(cache_versions.ALIGNMENT_PACKAGES),
+            alignment_packages={
+                name: asr_packages[name] for name in cache_versions.ALIGNMENT_PACKAGES
+            },
         ),
         structure=RuntimeManifest(
             installed(cache_versions.STRUCTURE_PACKAGES),
@@ -90,7 +99,11 @@ def prepared(tmp_path):
         },
         assets=tuple(assets),
         operation_assets={
-            "recognition": ("asr/model.safetensors", "asr/config.json"),
+            "recognition": (
+                "asr/model.safetensors",
+                "asr/config.json",
+                "alignment/model.pt",
+            ),
             "alignment": ("alignment/model.pt",),
             "pitch": ("pitch/full.pth",),
             "structure": ("structure/model.safetensors", "structure/config.json"),
@@ -198,7 +211,7 @@ def test_symlink_escape_is_rejected(prepared, tmp_path_factory, directory):
         ("separator/voice.ckpt", {"voice.ckpt"}),
         ("separator/voice.yaml", {"voice.ckpt"}),
         ("asr/config.json", {"recognition"}),
-        ("alignment/model.pt", {"alignment"}),
+        ("alignment/model.pt", {"alignment", "recognition"}),
         ("pitch/full.pth", {"pitch"}),
         ("structure/config.json", {"structure"}),
         ("structure/model.safetensors", {"structure"}),
@@ -381,6 +394,9 @@ def test_capture_reads_explicit_environments_and_hashes_each_asset_once(
 
     def revisions(python, packages):
         probes.append((python, packages))
+        if python == "/retained/asr/bin/python":
+            versions = {**expected.asr.packages, **expected.asr.alignment_packages}
+            return {name: versions[name] for name in packages}
         return installed(packages)
 
     def revision(path):
@@ -847,3 +863,47 @@ def test_alignment_runtime_still_rejects_decoder_mismatch(local_runtime):
     (root / "libdecoder.so").write_bytes(b"different alignment admission decoder bytes")
     with pytest.raises(ValueError, match="ffmpeg mismatch"):
         verify_runtime(manifest, "alignment", **environments)
+
+
+def test_recognition_binds_acoustic_model_packages_and_preserves_unprompted_history(
+    prepared,
+):
+    _, manifest = prepared
+    changed = replace(
+        manifest,
+        asr=replace(
+            manifest.asr,
+            alignment_packages={**manifest.asr.alignment_packages, "uroman": "updated"},
+        ),
+    )
+    assert changed.digest_for("recognition") != manifest.digest_for("recognition")
+    historical = replace(
+        manifest,
+        operation_assets={
+            **manifest.operation_assets,
+            "recognition": ("asr/model.safetensors", "asr/config.json"),
+        },
+    )
+    historical_changed = replace(historical, asr=changed.asr)
+    assert historical_changed.digest_for("recognition") == historical.digest_for(
+        "recognition"
+    )
+    assert historical_changed.digest_for("alignment") != historical.digest_for(
+        "alignment"
+    )
+
+
+def test_recognition_rejects_disagreeing_shared_acoustic_runtime(prepared):
+    _, manifest = prepared
+    changed = replace(
+        manifest,
+        asr=replace(
+            manifest.asr,
+            alignment_packages={
+                **manifest.asr.alignment_packages,
+                "torch": "different",
+            },
+        ),
+    )
+    with pytest.raises(ValueError, match="Inconsistent recognition package: torch"):
+        changed.digest_for("recognition")

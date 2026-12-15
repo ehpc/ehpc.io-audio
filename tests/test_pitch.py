@@ -18,11 +18,15 @@ from separator.lyrics import TranscriptWord
 from separator.options import MixSpec, SeparationOptions
 from separator.pitch import (
     PitchAnalysis,
+    PitchContourPoint,
     PitchNote,
     PitchTrack,
     assemble_pitch_prediction,
+    note_name,
     pitch_from_json,
     pitch_to_json,
+    respell_analysis,
+    restore_source_analysis,
     transform_analysis,
 )
 from separator.processing import ProcessingContext, ProcessingResult, asdict_output
@@ -30,6 +34,101 @@ from separator.processing import ProcessingContext, ProcessingResult, asdict_out
 _NATIVE_TRANSFORM = all(
     shutil.which(tool) is not None for tool in ("ffmpeg", "rubberband")
 )
+
+
+@pytest.mark.parametrize(
+    ("midi", "key", "expected"),
+    [
+        (70, "Bb minor", "Bb4"),
+        (61, "Bb minor", "Db4"),
+        (63, "Bb minor", "Eb4"),
+        (66, "Bb minor", "Gb4"),
+        (68, "Bb minor", "Ab4"),
+        (65, "F# major", "E#4"),
+        (60, "C# major", "B#3"),
+        (59, "Cb major", "Cb4"),
+        (64, "Cb major", "Fb4"),
+        (61, None, "C#4"),
+        (61, "B♭ minor", "Db4"),
+    ],
+)
+def test_key_aware_note_spelling(midi, key, expected):
+    assert note_name(midi, key) == expected
+
+
+def test_display_projection_preserves_acoustics_and_bass_associations():
+    source = PitchAnalysis(
+        3,
+        3,
+        [
+            PitchTrack("vocals", [PitchNote(1, 2, 60.75, 277, 0.8)]),
+            PitchTrack("bass", [PitchNote(1, 2, 36.75, 69, 0.7)]),
+        ],
+    )
+    transformed = transform_analysis(source, 0, 100, [TranscriptWord(1, 2, "word")])
+    assert transformed.tracks[0].notes[0].word_indices == [0]
+    assert transformed.tracks[1].notes[0].word_indices == []
+    saved = pitch_to_json(transformed)
+    projected = respell_analysis(transformed, "Bb minor")
+    before, after = transformed.tracks[0].notes[0], projected.tracks[0].notes[0]
+    assert before.note == "C#4" and after.note == "Db4"
+    assert (
+        after.midi,
+        after.frequency_hz,
+        after.confidence,
+        after.cents,
+        after.start_s,
+        after.end_s,
+    ) == (
+        before.midi,
+        before.frequency_hz,
+        before.confidence,
+        before.cents,
+        before.start_s,
+        before.end_s,
+    )
+    assert pitch_to_json(transformed) == saved
+
+
+def test_contour_json_and_fractional_transform_round_trip():
+    points = [
+        PitchContourPoint(0.0137123, 217.3847, 0.93),
+        PitchContourPoint(0.0349456, None, 0.17),
+        PitchContourPoint(0.0561789, 221.3481, 0.81),
+    ]
+    track = PitchTrack("vocals", [], points, "measured-fixture")
+    source = PitchAnalysis(2, 2, [track])
+    assert pitch_from_json(pitch_to_json(source)) == source
+    shifted = transform_analysis(source, 1.375, 117.5)
+    result = shifted.tracks[0]
+    ratio = 2 ** (1.375 / 12)
+    assert result.contour_model == "measured-fixture"
+    for original, projected in zip(points, result.contour, strict=True):
+        assert projected.time_s == pytest.approx(original.time_s / 1.175)
+        assert projected.frequency_hz == (
+            pytest.approx(original.frequency_hz * ratio)
+            if original.frequency_hz is not None
+            else None
+        )
+        assert projected.confidence == original.confidence
+    restored = restore_source_analysis(pitch_from_json(pitch_to_json(shifted)))
+    for original, point in zip(points, restored.tracks[0].contour, strict=True):
+        assert point.time_s == pytest.approx(original.time_s)
+        assert point.frequency_hz == (
+            pytest.approx(original.frequency_hz)
+            if original.frequency_hz is not None
+            else None
+        )
+        assert point.confidence == original.confidence
+    assert respell_analysis(shifted, "Bb minor").tracks[0].contour == result.contour
+
+
+def test_historical_pitch_tracks_without_contours_load():
+    source = PitchAnalysis(2, 2, [PitchTrack("vocals", [])])
+    payload = json.loads(pitch_to_json(source))
+    del payload["tracks"][0]["contour"]
+    del payload["tracks"][0]["contour_model"]
+    assert pitch_from_json(json.dumps(payload)).tracks[0] == source.tracks[0]
 
 
 def test_polyphonic_events_keep_nested_octaves_and_source_clock():
@@ -94,8 +193,22 @@ def test_completed_voice_events_preserve_cross_chunk_overlap_and_audio_end():
         ("G4", 5.0, 6.4),
         ("A4", 9.8, 10),
     ]
-    with pytest.raises(ValueError, match="non-voice"):
+    with pytest.raises(ValueError, match="unexpected instrument"):
         _source_notes([(1, 2, 60, "piano")], 10)
+
+
+def test_bass_groups_preserve_completed_notes_and_reject_voice():
+    groups = ("acoustic_bass", "electric_bass")
+    assert _source_notes(
+        [(0.2, 0.8, 40, "electric_bass"), (0.7, 2.5, 36, "acoustic_bass")],
+        2,
+        groups,
+    ) == [
+        {"start_s": 0.2, "end_s": 0.8, "midi": 40},
+        {"start_s": 0.7, "end_s": 2, "midi": 36},
+    ]
+    with pytest.raises(ValueError, match="unexpected instrument"):
+        _source_notes([(0.2, 0.8, 40, "voice")], 2, groups)
 
 
 def test_fractional_transposition_tempo_and_melisma_preserve_measured_information() -> (

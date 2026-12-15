@@ -46,7 +46,7 @@ const KARAOKE_INCLUDED_OPTIONS: Partial<Record<BooleanOptionKey, string>> = {
   extract_lyrics: "Lyrics are included with Karaoke with pitches for timed word highlighting.",
   extract_pitched_lyrics: "Lyrics with pitches are included with Karaoke with pitches for TXT and ODT downloads.",
   extract_instruments: "Instruments are included with Karaoke with pitches for an instrumental backing track and download.",
-  drums: "Drum separation is included with Karaoke with pitches for the drums-only and Drums + Vocals backing tracks. Drums, bass and other instruments are all available as downloads.",
+  drums: "Drum and bass separation is included with Karaoke with pitches for the Drums, Bass, Drums + Vocals and Bass + Vocals backing tracks. Drums, bass and other instruments are all available as downloads.",
 };
 
 const DEFAULT_OPTIONS: SeparationOptions = {
@@ -466,7 +466,7 @@ const SubmitForm: Component<{ onSubmitted: (job: JobDTO | null, songId: number, 
           </div>
           <p class="workspace-helper"><strong>Needed stems are extracted automatically.</strong> Only your selected mixes and outputs are downloaded, plus the unchanged original.</p>
           <Show when={options().detect_pitch}>
-            <p class="workspace-helper">Karaoke includes vocals, lyrics, lyrics with pitches, instruments and drum separation so all four backing choices are available. Drums, bass and other instruments are separate downloads. Vocal splits, cleanup and mixes remain optional.</p>
+            <p class="workspace-helper">Karaoke includes vocals, lyrics, lyrics with pitches, instruments and drum and bass separation, with Drums, Bass, Drums + Vocals and Bass + Vocals backing choices. Drums, bass and other instruments are separate downloads. Vocal splits, cleanup and mixes remain optional.</p>
           </Show>
           <Show when={options().extract_pitched_lyrics}>
             <p class="workspace-helper">Pitch-over-word lyrics for each selected vocal stem, or full vocals internally if none selected, are available as TXT and ODT. This text option does not add audio exports.</p>

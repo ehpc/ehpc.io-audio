@@ -299,6 +299,20 @@ class ProducerManifest:
             "structure": cache_versions.STRUCTURE_PACKAGES,
             "pitch": cache_versions.PITCH_PACKAGES,
         }[operation]
+        # Dependency bindings are captured facts. Historical unprompted-ASR
+        # manifests did not consume the acoustic aligner during recognition.
+        if operation == "recognition" and set(
+            self.operation_assets.get("alignment", ())
+        ).intersection(self.operation_assets.get("recognition", ())):
+            packages = dict(packages)
+            for name, version in self.asr.alignment_packages.items():
+                if name in packages and packages[name] != version:
+                    raise ValueError(f"Inconsistent recognition package: {name}")
+                packages[name] = version
+            required_packages = tuple(
+                dict.fromkeys((*required_packages, *cache_versions.ALIGNMENT_PACKAGES))
+            )
+            version_names = (*version_names, "ALIGNMENT_MODEL")
         if any(
             name not in self.versions
             or str(self.versions[name]).lower() in {"uninstalled", "unknown", "missing"}

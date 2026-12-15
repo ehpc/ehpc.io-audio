@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { test } from './auth-fixture';
 import type { AlignedWordDTO, JobDTO, ReferenceLineDTO, SongDetail, SongOutputRef, SongVariant } from '../src/api';
+import { lyricCases, lyricFixture, lyricFixtureResult } from './lyric-fixtures';
 
 interface NativePlaybackState {
   time: number;
@@ -1525,5 +1526,91 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844
     await selector.selectOption('0:100');
     await expect(view).toContainText('Tempo: 100%');
     await expect(player).toHaveAttribute('src', /\/jobs\/9404\/original\?playback=1$/);
+  });
+}
+
+for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 1000 }]) {
+  for (const language of lyricCases) {
+    test(`lyric alternatives ${language.language} preserve native transport at ${viewport.width}px`, async ({ page }, info) => {
+      await page.setViewportSize(viewport);
+      const job = lyricFixture(karaokeJob(), language);
+      const { view, player, reader } = await mountFixture(page, job);
+      const pending = new Map<string, ReturnType<typeof lyricFixtureResult>>();
+      await page.route(`**/api/jobs/${job.id}/lyric-view**`, async route => {
+        if (route.request().method() === 'POST') {
+          const { mode } = route.request().postDataJSON() as { mode: typeof language.mode | 'english' };
+          pending.set(mode, lyricFixtureResult(job, language, mode));
+          return route.fulfill({ json: { request_id: mode, status: 'pending', result: null, error: null } });
+        }
+        const mode = new URL(route.request().url()).pathname.split('/').at(-1)!;
+        return route.fulfill({ json: { request_id: mode, status: 'done', result: pending.get(mode), error: null } });
+      });
+      await view.getByRole('button', { name: 'Just vocals', exact: true }).click();
+      await expect(view.getByRole('button', { name: 'Just vocals', exact: true })).toHaveAttribute('aria-pressed', 'true');
+      await player.evaluate(async (audio: HTMLAudioElement) => { await audio.play(); audio.pause(); });
+      await seekNative(player, 4.5);
+      const current = reader.getByRole('group', { name: 'Current lyrics' });
+      await expect(current).toContainText(language.words[0]);
+      const before = await player.evaluate((audio: HTMLAudioElement) => ({ src: audio.src, time: audio.currentTime, paused: audio.paused }));
+      await view.getByRole('button', { name: language.label, exact: true }).click();
+      await expect(current).toContainText(language.romanized[0]);
+      await view.getByRole('button', { name: 'English', exact: true }).click();
+      await expect(current.locator('.timeline-karaoke-english')).toHaveText(language.english);
+      await current.scrollIntoViewIfNeeded();
+      await expect(current.locator('.timeline-karaoke-english')).toBeInViewport();
+      expect(await player.evaluate((audio: HTMLAudioElement) => ({ src: audio.src, time: audio.currentTime, paused: audio.paused }))).toEqual(before);
+      const trace = view.locator('.pitch-vocal-contour');
+      await expect(trace).toHaveAttribute('d', /M.+L/);
+      const color = await trace.evaluate(element => getComputedStyle(element).stroke);
+      expect(color).toMatch(/^rgb/);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await info.attach(`lyrics-${language.language}-${viewport.width}.png`, { body: await view.screenshot(), contentType: 'image/png' });
+      await view.getByRole('button', { name: 'Open karaoke fullscreen' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Karaoke fullscreen' });
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByRole('group', { name: 'Current lyrics' })).toContainText(language.romanized[0]);
+      await dialog.getByRole('button', { name: 'Original', exact: true }).click();
+      await expect(dialog.getByRole('group', { name: 'Current lyrics' })).toContainText(language.words[0]);
+      await expect(dialog.locator('.timeline-karaoke-english')).toHaveText(language.english);
+      await dialog.getByRole('button', { name: language.label, exact: true }).click();
+      await expect(dialog.getByRole('group', { name: 'Current lyrics' })).toContainText(language.romanized[0]);
+      expect(pending.size).toBe(2);
+      expect(await player.evaluate((audio: HTMLAudioElement) => ({ src: audio.src, time: audio.currentTime, paused: audio.paused }))).toEqual(before);
+      await page.keyboard.press('Escape');
+      await expect(dialog).toHaveCount(0);
+    });
+  }
+  test(`bass layers and measured vocal contour use the selected backing at ${viewport.width}px`, async ({ page }, info) => {
+    await page.setViewportSize(viewport);
+    const job = lyricFixture(karaokeJob(), lyricCases[2]);
+    job.result_revision = 'bass-revision';
+    const { view, player } = await mountFixture(page, job);
+    await view.getByRole('button', { name: 'Just vocals', exact: true }).click();
+    await expect(view.getByRole('button', { name: 'Just vocals', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await player.evaluate(async (audio: HTMLAudioElement) => { await audio.play(); audio.pause(); });
+    await seekNative(player, 4.5);
+    await expect(view.locator('.pitch-note-bass')).toHaveCount(0);
+    await expect(view.locator('.pitch-vocal-contour')).toHaveAttribute('d', /M.+L/);
+    for (const name of [/^Bass(?:$| \()/, /^Bass \+ Vocals/]) {
+      const button = view.getByRole('group', { name: 'Pitch background audio' }).getByRole('button', { name });
+      await button.click();
+      await expect(button).toHaveAttribute('aria-pressed', 'true');
+      await player.evaluate(async (audio: HTMLAudioElement) => { await audio.play(); });
+      await expect.poll(() => player.evaluate((audio: HTMLAudioElement) => !audio.paused && audio.readyState >= 2)).toBe(true);
+      await expect(view.locator('.pitch-note-bass')).toHaveCount(1);
+      await expect(view.locator('.pitch-note-bass')).toHaveAttribute('data-note', 'Gb2');
+      await view.locator('.pitch-viewport').scrollIntoViewIfNeeded();
+      await expect(view.locator('.pitch-note-bass rect')).toBeInViewport();
+      const opacity = await view.locator('.pitch-note-bass rect').evaluate(element => Number(getComputedStyle(element).fillOpacity));
+      expect(opacity).toBeGreaterThan(0);
+      expect(opacity).toBeLessThan(1);
+      expect(await player.evaluate((audio: HTMLAudioElement) => new URL(audio.src).searchParams.get('revision'))).toBe('bass-revision');
+      expect(await page.locator('audio').evaluateAll(elements => elements.filter(element => !(element as HTMLAudioElement).paused).length)).toBe(1);
+      await player.evaluate((audio: HTMLAudioElement) => audio.pause());
+      await seekNative(player, 4.5);
+    }
+    await info.attach(`bass-contour-${viewport.width}.png`, { body: await view.screenshot(), contentType: 'image/png' });
+    await view.getByRole('button', { name: 'Just vocals', exact: true }).click();
+    await expect(view.locator('.pitch-note-bass')).toHaveCount(0);
   });
 }

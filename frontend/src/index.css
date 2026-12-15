@@ -22,6 +22,8 @@
     --input: 240 5.9% 90%;
     --ring: 240 10% 3.9%;
     --radius: 0.5rem;
+    --pitch-vocal-contour: 142 72% 29%;
+    --pitch-bass: 32 96% 55%;
   }
 
   .dark {
@@ -438,6 +440,7 @@ html:has(.job-dock), html:has(.outputs-navigation:not([hidden])) { scroll-paddin
 /* Two lyric rows, optionally with pitch rows; the next row owns its 6px padding and 1px divider. */
 .timeline-karaoke { display: grid; grid-template-rows: calc(50% - 3.5px) calc(50% + 3.5px); width: 100%; height: calc(3em + 27px); max-width: 100%; min-width: 0; box-sizing: border-box; margin-inline: auto; padding: 10px; overflow: hidden; font-size: calc(var(--karaoke-base-size, clamp(1rem, 2.5vw, 1.25rem)) * var(--karaoke-scale, 1)); border-radius: 6px; background: hsl(var(--muted)); }
 .timeline-karaoke-with-pitches { height: calc(4.89em + 27px); }
+.timeline-karaoke-translated { grid-template-rows: repeat(2, minmax(min-content, 1fr)); height: auto; }
 .timeline-karaoke-empty { display: block; overflow: auto; }
 .timeline-karaoke-empty .timeline-karaoke-hint { overflow: visible; }
 .timeline-karaoke:focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: 2px; }
@@ -511,3 +514,19 @@ html:has(.job-dock), html:has(.outputs-navigation:not([hidden])) { scroll-paddin
 .copy-lyrics-feedback { font-size: 12px; color: hsl(var(--muted-foreground)); }
 .pitched-lyrics-text { max-width: 100%; max-height: 36rem; overflow: auto; overscroll-behavior-x: contain; white-space: pre; font: 16px/1.6 ui-monospace, "DejaVu Sans Mono", "Courier New", monospace; font-variant-ligatures: none; padding: 12px; border: 1px solid hsl(var(--border)); border-radius: 8px; background: hsl(var(--background)); tab-size: 4; }
 .pitched-lyrics-text:focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: 2px; }
+
+.lyric-display-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; max-width: 100%; font-size: 12px; }
+.lyric-display-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+.lyric-display-controls button { min-height: 44px; max-width: 100%; padding: 6px 10px; border: 1px solid hsl(var(--border)); border-radius: 6px; background: hsl(var(--background)); color: hsl(var(--foreground)); white-space: normal; }
+.lyric-display-controls button[aria-pressed=true] { border-color: hsl(var(--primary)); background: hsl(var(--accent)); color: hsl(var(--accent-foreground)); }
+.lyric-display-controls button:focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: 2px; }
+.lyric-display-controls small { flex-basis: 100%; color: hsl(var(--muted-foreground)); text-align: right; line-height: 1.5; }
+.lyric-english-line, .timeline-karaoke-english { display: block; color: hsl(var(--muted-foreground)); font-weight: 400; }
+.lyric-english-lines { display: grid; gap: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.timeline-karaoke-english { flex-basis: 100%; width: 100%; margin-top: .4em; font-size: .55em; white-space: normal; }
+.timeline-karaoke-controls > .lyric-display-controls { flex: 1 1 100%; }
+.pitch-note-bass rect { fill: hsl(var(--pitch-bass)); fill-opacity: .55; stroke: hsl(var(--pitch-bass)); stroke-opacity: .7; }
+.pitch-note-bass.pitch-note-selected rect { fill-opacity: .7; }
+.pitch-bass-legend::before { content: ''; display: inline-block; width: 1.25em; height: .65em; background: hsl(var(--pitch-bass) / .55); border: 1px solid hsl(var(--pitch-bass)); vertical-align: middle; margin-right: .4em; }
+.pitch-vocal-contour { fill: none; stroke: hsl(var(--pitch-vocal-contour)); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.pitch-vocal-contour-legend::before { content: ''; display: inline-block; width: 1.25em; border-top: 2px solid hsl(var(--pitch-vocal-contour)); vertical-align: middle; margin-right: .4em; }

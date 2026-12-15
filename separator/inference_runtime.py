@@ -91,12 +91,12 @@ def _audio(source: Path):
     return audio, sample_rate, duration_s
 
 
-def _recognition(source: Path, parameters: dict) -> bytes:
+def _recognition(source: Path, parameters: dict, model_cache: Path) -> bytes:
     from separator.transcribe import _recognize_windows, _windows
 
     _require_parameters(parameters)
     audio, sample_rate, duration_s = _audio(source)
-    chunks = _recognize_windows(audio, sample_rate, _windows(audio))
+    chunks = _recognize_windows(audio, sample_rate, _windows(audio), model_cache)
     pcm = memoryview(audio)
     shape = pcm.shape
     assert shape is not None
@@ -115,15 +115,8 @@ def _recognition(source: Path, parameters: dict) -> bytes:
 
 
 def _aligner(model_cache: Path):
-    import torchaudio  # ty: ignore[unresolved-import]
-
     from separator.transcribe import _load_aligner
 
-    # Torchaudio's loader otherwise downloads missing weights independently of
-    # Hugging Face's offline switches. The pinned bundle defines this filename.
-    checkpoint = Path(torchaudio.pipelines.MMS_FA._path).name
-    if not (model_cache / "torch" / "checkpoints" / checkpoint).is_file():
-        raise FileNotFoundError(f"Alignment model must be prepared: {checkpoint}")
     return _load_aligner(model_cache)
 
 
@@ -226,15 +219,20 @@ def run_inference(request: InferenceRequest, tmp: Path, model_cache: Path) -> by
     if request.operation == "separation":
         return _separation(source, request.parameters, tmp, model_cache)
     if request.operation == "recognition":
-        return _recognition(source, request.parameters)
+        return _recognition(source, request.parameters, model_cache)
     if request.operation == "alignment":
         return _alignment(source, request.parameters, model_cache)
-    _require_parameters(request.parameters)
     if request.operation == "pitch":
         from separator.detect_pitch import predict_pitch
 
-        return predict_pitch(source, model_cache)
+        if request.parameters not in ({}, {"instrument": "bass"}):
+            raise ValueError("Pitch parameters must select voice or bass")
+
+        return predict_pitch(
+            source, model_cache, instrument="bass" if request.parameters else "voice"
+        )
     if request.operation == "structure":
+        _require_parameters(request.parameters)
         from separator.structure import analyze_structure_raw
 
         return _json(analyze_structure_raw(source, model_cache))

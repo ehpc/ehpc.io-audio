@@ -125,7 +125,7 @@ def test_processing_reuses_source_clock_analysis_across_export_changes(tmp_path)
         vocal_durations[0] / 4, abs=1 / 16000
     )
     assert Counter(calls) == Counter(
-        separation=3, recognition=1, alignment=1, structure=1, pitch=1
+        separation=3, recognition=1, alignment=1, structure=1, pitch=2
     )
 
     def forbidden(*args):
@@ -146,7 +146,7 @@ def test_processing_reuses_source_clock_analysis_across_export_changes(tmp_path)
         context,
     )
     assert shifted.transcript == first.transcript
-    assert list(shifted.audio) == ["drums-vocals", "mix-two"]
+    assert list(shifted.audio) == ["drums-vocals", "bass-vocals", "mix-two"]
     assert shifted.pitch_json is not None
     pitch = pitch_from_json(shifted.pitch_json)
     original_pitch = pitch_from_json(first.pitch_json)
@@ -164,6 +164,98 @@ def test_processing_reuses_source_clock_analysis_across_export_changes(tmp_path)
     # Processing owns source-clock audio; export transformation is a CPU consumer.
     assert duration == pytest.approx(4, abs=0.1)
     assert frequency == pytest.approx(220, rel=0.025)
+
+
+def test_karaoke_pitch_uses_original_bass_stem_and_keeps_vocal_indices(tmp_path):
+    source = tmp_path / "source.wav"
+    source.write_bytes(tone_wav((220,), 2))
+    producer = tmp_path / "producer"
+    manifest = fixture_manifest(
+        producer,
+        signals={
+            "vocals": StemSignal(440, 2),
+            "bass": StemSignal(110, 2),
+        },
+    )
+    seen = {}
+
+    def infer(request, key):
+        if request.operation == "pitch":
+            role = request.parameters.get("instrument", "voice")
+            seen[role] = mp3_measurements(request.audio_bytes)[1]
+            midi = 45 if role == "bass" else 69
+            return json.dumps(
+                {
+                    "duration_s": 2.2 if role == "bass" else 2,
+                    "notes": [
+                        {
+                            "start_s": 0.5,
+                            "end_s": 2.2 if role == "bass" else 1.5,
+                            "midi": midi,
+                        }
+                    ],
+                }
+            ).encode()
+        return cpu_inference(request, key, root=producer)
+
+    context = processing.ProcessingContext(tmp_path / "cache", manifest, infer)
+    result = processing.run_processing(
+        source,
+        SeparationOptions(detect_pitch=True, pitch_semitones=12, tempo_percent=200),
+        tmp_path,
+        context,
+    )
+    assert result.pitch_json is not None
+    analysis = pitch_from_json(result.pitch_json)
+    assert seen["voice"] == pytest.approx(440, abs=2)
+    assert seen["bass"] == pytest.approx(110, abs=2)
+    assert [track.label for track in analysis.tracks] == ["vocals", "bass"]
+    assert analysis.tracks[1].notes[0].midi == 57
+    assert analysis.tracks[1].notes[0].start_s == pytest.approx(0.25)
+    assert analysis.tracks[1].notes[0].word_indices == []
+    assert analysis.source_duration_s == 2
+    assert analysis.duration_s == 1
+    assert analysis.tracks[1].notes[0].end_s == 1
+
+
+def test_contour_is_cached_separately_from_expensive_note_inference(
+    tmp_path, monkeypatch
+):
+    source = tmp_path / "source.wav"
+    source.write_bytes(tone_wav((220,), 1))
+    producer = tmp_path / "producer"
+    manifest = fixture_manifest(producer)
+    operations = []
+    measurements = []
+
+    def infer(request, key):
+        operations.append(request.operation)
+        return cpu_inference(request, key, root=producer)
+
+    def contour(audio):
+        measurements.append(digest(audio))
+        return [{"time_s": 0.4, "frequency_hz": 220.5, "confidence": 0.9}]
+
+    monkeypatch.setattr(processing, "measure_vocal_contour", contour)
+    context = processing.ProcessingContext(tmp_path / "cache", manifest, infer)
+    options = SeparationOptions(
+        detect_pitch=True, pitch_semitones=12, tempo_percent=200
+    )
+    first = processing.run_processing(source, options, tmp_path, context)
+    assert first.pitch_json is not None
+    pitch = pitch_from_json(first.pitch_json)
+    voice = pitch.tracks[0]
+    assert voice.contour_model == processing.CONTOUR_MODEL
+    assert voice.contour[0].time_s == pytest.approx(0.2)
+    assert voice.contour[0].frequency_hz == pytest.approx(441)
+    assert pitch.tracks[-1].contour_model is None
+    assert len(measurements) == 1
+    operations.clear()
+    processing.run_processing(source, options, tmp_path, context)
+    assert not operations and len(measurements) == 1
+    monkeypatch.setattr(processing, "CONTOUR_VERSION", "new-contour-version")
+    processing.run_processing(source, options, tmp_path, context)
+    assert not operations and len(measurements) == 2
 
 
 @pytest.mark.parametrize(
@@ -200,7 +292,7 @@ def test_version_change_invokes_only_its_missing_stage(tmp_path, version, expect
 
     context.infer = only_missing
     updated = processing.run_processing(source, options, tmp_path, context)
-    assert calls == [expected]
+    assert calls == [expected] * (2 if expected == "pitch" else 1)
     assert updated.transcript == first.transcript
     assert updated.pitch_json == first.pitch_json
 
@@ -228,7 +320,7 @@ def test_adding_lyrics_to_cached_pitch_invokes_only_missing_dependencies(tmp_pat
     first = processing.run_processing(
         source, SeparationOptions(detect_pitch=True), tmp_path, context
     )
-    assert calls == ["separation", "separation", "separation", "pitch"]
+    assert calls == ["separation", "separation", "separation", "pitch", "pitch"]
     assert first.transcript is None and first.pitch_json is not None
     assert pitch_from_json(first.pitch_json).words == []
     calls.clear()
@@ -345,13 +437,7 @@ def test_legacy_asr_migrates_only_when_real_pcm_matches_baseline(tmp_path, scena
     if scenario == "wrong-producer":
         old_manifest = replace(
             manifest,
-            asr=replace(
-                manifest.asr,
-                alignment_packages={
-                    **manifest.asr.alignment_packages,
-                    "torchaudio": "different-producer",
-                },
-            ),
+            versions={**manifest.versions, "ALIGNMENT": "different-producer"},
         )
     root.mkdir()
     save_manifest(root / "legacy-producer-manifest.json", old_manifest)

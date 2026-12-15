@@ -2,12 +2,15 @@ import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show }
 import type { JobDTO, LearningDocument, LearningHint, LearningPreferences, LearningRating } from "~/api";
 import { learningProgress, originalUrl, playbackUrl, reviewLearningLine, saveLearningPreferences } from "~/api";
 import { Button } from "~/components/button";
-import { studyHint, studyParts } from "~/lib/learning";
+import { lyricHint, studyHint, studyParts } from "~/lib/learning";
+import { useLyricDisplay } from "~/lib/lyricDisplay";
+import LyricDisplayControls from "~/components/LyricDisplayControls";
 
 const levels: LearningHint[] = ["full", "partial", "first", "hidden"];
 const levelNames: Record<LearningHint, string> = { full: "Full lyrics", partial: "Partial words", first: "First letters", hidden: "No text" };
 
 export default function LearnLyrics(props: { job: JobDTO }) {
+  const display = useLyricDisplay(() => props.job);
   const [document, setDocument] = createSignal<LearningDocument>();
   const [error, setError] = createSignal("");
   const [busy, setBusy] = createSignal(false);
@@ -24,7 +27,7 @@ export default function LearnLyrics(props: { job: JobDTO }) {
       || (line.onset_s >= bounds.start_s && line.onset_s < bounds.end_s));
   });
   const current = createMemo(() => visibleLines().find(line => line.id === document()?.progress.line_id) ?? visibleLines()[0]);
-  const currentParts = createMemo(() => studyParts(current()?.text ?? ""));
+  const currentParts = createMemo(() => studyParts(display.text(current()?.text ?? "")));
   const hint = () => document()?.progress.hint_level ?? "full";
   const lineBounds = createMemo(() => {
     const value = document(), line = current(), duration = mediaDuration();
@@ -78,6 +81,7 @@ export default function LearnLyrics(props: { job: JobDTO }) {
     audio.currentTime = bounds.start;
   });
   const clearReveals = () => { setRevealed(new Set<number>()); setLineRevealed(false); };
+  createEffect(() => { display.mode(); display.english(); display.states(); clearReveals(); });
   onMount(() => {
     void learningProgress(props.job.id).then(value => {
       if (live) setDocument(value);
@@ -171,6 +175,7 @@ export default function LearnLyrics(props: { job: JobDTO }) {
     if (!lineBounds()) setLoop(false);
   };
   return <div class="learn-body">
+    <LyricDisplayControls display={display} />
     <Show when={error()}><p role="alert" class="auth-error">{error()}</p></Show>
     <Show when={document()} fallback={<Show when={!error()}><p role="status">Loading lyrics…</p></Show>}>{value => <>
       <Show when={!value().saving_available}><p role="status">Saving unavailable: the original recording could not be verified. You can still practise manually in this view.</p></Show>
@@ -215,6 +220,7 @@ export default function LearnLyrics(props: { job: JobDTO }) {
           const wordNumber = () => currentParts().slice(0, index() + 1).filter(item => item.word).length;
           return <Show when={part.word} fallback={<span>{part.text}</span>}><button type="button" class="learn-word" aria-label={revealed().has(index()) || lineRevealed() ? `Word ${wordNumber()}: ${part.text}` : `Reveal word ${wordNumber()}`} onClick={() => setRevealed(previous => new Set([...previous, index()]))}>{lineRevealed() || revealed().has(index()) ? part.text : studyHint(part.text, hint())}</button></Show>;
         }}</For></div>
+        <Show when={display.translation(line().text)}>{english => <p lang="en" class="lyric-english-line">{lyricHint(english(), lineRevealed() ? "full" : hint())}</p>}</Show>
         <div class="learn-actions">
           <Button type="button" variant="outline" onClick={() => setLineRevealed(true)}>Reveal line</Button>
           <Button type="button" variant="outline" disabled={!lineBounds() || !props.job.has_original} onClick={() => seekLine(line().onset_s)}>Seek to line</Button>
@@ -227,7 +233,7 @@ export default function LearnLyrics(props: { job: JobDTO }) {
       </section>}</Show>}>
         <p>Listen with the lyrics, then choose Practice when you are ready.</p>
       </Show>
-      <div class="learn-navigation"><p>Choose a line</p><ol><For each={visibleLines()}>{(line, index) => <li><button type="button" aria-current={current()?.id === line.id ? "true" : undefined} disabled={busy()} onClick={() => void patch({ line_id: line.id })}>{hint() === "full" ? line.text : `Line ${index() + 1}`}{line.onset_s === null ? " (unplaced)" : ""}</button></li>}</For></ol></div>
+      <div class="learn-navigation"><p>Choose a line</p><ol><For each={visibleLines()}>{(line, index) => <li><button type="button" aria-current={current()?.id === line.id ? "true" : undefined} disabled={busy()} onClick={() => void patch({ line_id: line.id })}>{hint() === "full" ? display.text(line.text) : `Line ${index() + 1}`}{line.onset_s === null ? " (unplaced)" : ""}<Show when={hint() === "full" && display.translation(line.text)}>{english => <span lang="en" class="lyric-english-line">{english()}</span>}</Show></button></li>}</For></ol></div>
     </>}</Show>
   </div>;
 }

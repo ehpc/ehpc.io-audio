@@ -1193,6 +1193,56 @@ it.each([["instruments", /Instruments/], ["drums", /Drums only/], ["drums-vocals
   },
 );
 
+it("overlays bass only for bass backgrounds and uses each output's own revision", () => {
+  const source = job();
+  source.pitch = { ...pitch, tracks: [...pitch.tracks, { label: "bass", notes: [
+    { ...pitch.tracks[0].notes[0], midi: 40, note: "E2", frequency_hz: 82.4, word_indices: [] },
+  ] }] };
+  const manifest = (label: string) => ({ label, filename: `${label}.mp3`, download_name: `${label}.mp3`, duration_s: 70, size_bytes: 1 });
+  const refs: SongOutputRef[] = [
+    { identity: "bass", label: "bass", display_name: "Bass", work_id: 22, revision: "bass-r1", manifest: manifest("bass") },
+    { identity: "mix:bass,vocals", label: "bass-vocals", display_name: "Bass + Vocals", work_id: 23, revision: "mix-r2", manifest: manifest("bass-vocals") },
+  ];
+  render(() => <KaraokePitchView job={source} outputs={refs} originalWorkId={99} />);
+  expect(document.querySelector(".pitch-note-bass")).toBeNull();
+  expect(within(screen.getByLabelText("Pitch vocal stem")).queryByRole("option", { name: "bass" })).toBeNull();
+  const bass = chooseBackground(/^Bass \(pitch/);
+  expect(bass.getAttribute("src")).toContain("/jobs/22/results/bass?revision=bass-r1");
+  expect(document.querySelectorAll(".pitch-note-bass")).toHaveLength(1);
+  expect(screen.getByText("Bass notes")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /^Bass: E2/ })).toBeInTheDocument();
+  const mix = chooseBackground(/^Bass \+ Vocals/);
+  expect(mix.getAttribute("src")).toContain("/jobs/23/results/bass-vocals?revision=mix-r2");
+  expect(document.querySelectorAll(".pitch-note-bass")).toHaveLength(1);
+  expect(document.querySelectorAll("audio:not([hidden])")).toHaveLength(1);
+  chooseBackground("Full song");
+  expect(document.querySelector(".pitch-note-bass")).toBeNull();
+});
+
+it("shows the selected vocal contour independently of its backing and keeps gaps", () => {
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(800);
+  const source = job();
+  source.pitch = { ...pitch, tracks: [
+    { ...pitch.tracks[0], contour_model: "mpm-dominant-voice", contour: [
+      { time_s: 1, frequency_hz: 440, confidence: 0.9 },
+      { time_s: 1.02, frequency_hz: 445, confidence: 0.9 },
+      { time_s: 1.04, frequency_hz: null, confidence: 0 },
+      { time_s: 1.06, frequency_hz: 450, confidence: 0.9 },
+    ] },
+    pitch.tracks[1],
+  ] };
+  render(() => <PitchView job={source} />);
+  const path = document.querySelector(".pitch-vocal-contour")!;
+  expect(screen.getByText("Detected dominant-vocal pitch")).toBeInTheDocument();
+  expect(path.getAttribute("d")).toMatch(/M.*L.*M/);
+  const original = path.getAttribute("d");
+  fireEvent.click(screen.getByRole("button", { name: "Raise reference pitch one semitone" }));
+  expect(path.getAttribute("d")).not.toBe(original);
+  fireEvent.change(screen.getByLabelText("Pitch vocal stem"), { target: { value: "backing" } });
+  expect(document.querySelector(".pitch-vocal-contour")).toBeNull();
+  expect(screen.getByText(/contour is unavailable/)).toBeInTheDocument();
+});
+
 it("does not offer absent accompaniment bytes just because processing flags or a cleaned instrumental exist", () => {
   const source = job();
   source.options.extract_instruments = true;

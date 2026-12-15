@@ -55,13 +55,16 @@ def test_identity_never_needs_tools(monkeypatch: pytest.MonkeyPatch) -> None:
         (None, 2, None),
         ("C major", 0, "C major"),
         ("C major", 2, "D major"),
-        ("B minor", 2, "Db minor"),
+        ("B minor", 2, "C# minor"),
         ("C major", -1, "B major"),
         ("Db minor", -25, "C minor"),
         ("C major", 2.25, "D major (+25 cents)"),
         ("C major", -0.25, "C major (-25 cents)"),
         ("C major", 1.75, "D major (-25 cents)"),
-        ("C# minor", 12.001, "Db minor (+0.1 cents)"),
+        ("C# minor", 12.001, "C# minor (+0.1 cents)"),
+        ("F# major", 0, "F# major"),
+        ("B♭ minor", 0, "Bb minor"),
+        ("C major (+25 cents)", 1.25, "D major (-50 cents)"),
     ],
 )
 def test_transposed_key(key: str | None, pitch: float, expected: str | None) -> None:

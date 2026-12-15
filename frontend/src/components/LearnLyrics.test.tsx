@@ -20,7 +20,8 @@ function fixture(): LearningDocument {
     progress: { hint_level: "full", section_id: null, line_id: "one", difficulties: {} },
   };
 }
-const job = { id: 3, song_id: null, has_original: true } as JobDTO;
+const job = { id: 3, song_id: null, has_original: true, result_revision: null,
+  options: { pitch_semitones: 0, tempo_percent: 100 }, transcript: null } as JobDTO;
 let state: LearningDocument;
 
 beforeEach(() => {

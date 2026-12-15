@@ -23,7 +23,7 @@ Browser → FastAPI / SQLite / single audio worker on the VPS
              ├─ downloads, key preview, source-clock DAG and cache lookup
              ├─ reference HTTP, transcript/section/note assembly, mixes and exports
              ├─ independent local song-discovery worker → OpenRouter / YouTube Music
-             └─ only a missing model stage → audio-inference-v4 / infer
+             └─ only a missing model stage → audio-inference-v5 / infer
                                               one bounded GPU pool
 ```
 
@@ -352,6 +352,18 @@ kind rather than its title. The copy control on each lyrics box copies exactly
 the displayed timestamped text or the selected pitched-lyrics track's plain
 text; it does not copy diagnostic details.
 
+Lyric readers, including fullscreen karaoke and learning, offer **Original**,
+Japanese **Rōmaji** (Hepburn), Chinese **Pinyin** (tone marks), and Korean
+**Revised Romanization** when appropriate. **English** adds a separate translation
+for each original line; translated words do not acquire invented word timings.
+Selecting a conversion sends the song's lyric text, as context, to
+**OpenAI GPT-5.4 mini through OpenRouter**, using the existing server-only
+`OPENROUTER_API_KEY`. Nothing is sent merely by opening a reader.
+Results are privately cached for the owner and source revision; errors expose
+an explicit retry and Original remains available. AI pronunciation and translation
+can be imperfect. These modes change display/copy text only: saved source lyrics,
+audio, word identities/timestamps and original TXT/ODT/JSON downloads stay intact.
+
 A fixed status dock follows the latest accepted job independently of which
 History entry is open. It distinguishes waiting in the queue from actual
 processing and reports completion or failure; **View progress**, **View result**
@@ -423,6 +435,11 @@ metadata or a provider outage uses the new unprompted recognizer without a
 reference. This is **reference-aligned candidate text, not verified lyrics**:
 conflicting variants, unconfirmed lines and unsupported word timings remain
 explicit. See [reference-first lyrics](#reference-first-lyrics-and-audio-alignment).
+
+Repeated Hangul evidence also enables an acoustic language-consistency check:
+suspect Latin-only windows are compared with Korean hypotheses against the same
+audio. A Korean alternative is selected only when that comparison supports it;
+genuine bilingual text and both raw/alternative hypotheses remain available.
 
 Reference stanzas are partitioned into alignment contexts of at most 30 seconds,
 each covering its anchors. Reuse of a published ASR word span requires validated
@@ -506,7 +523,7 @@ not provide access to this private progress.
 
 | Selection | Output label or file |
 |---|---|
-| Karaoke with pitches | Musical-note karaoke timeline and pitch JSON (output audio clock), timestamped lyrics with pitched TXT/ODT downloads, and included `vocals`, `instruments`, `drums`, `bass`, `other-instruments`, and `drums-vocals` downloads |
+| Karaoke with pitches | Musical-note karaoke timeline, measured dominant-vocal pitch curve and pitch JSON (output clock), timestamped lyrics with pitched TXT/ODT downloads, and included `vocals`, `instruments`, `drums`, `bass`, `other-instruments`, `drums-vocals`, and `bass-vocals` downloads |
 | Extract vocals | `vocals` |
 | Extract lyrics | Timestamped TXT and lyrics/provenance JSON (original audio clock) |
 | Lyrics with pitches | Aligned pitch-over-word TXT/ODT per vocal stem, shown when the job is open (output audio clock) |
@@ -587,9 +604,9 @@ Arrow keys, Home and End navigate the tab bar.
 **Karaoke with pitches** is the first output option, marked with a decorative
 microphone. Selecting it includes and locks **Extract vocals**, **Extract
 lyrics**, **Extract instruments**, and **Split drums, bass & other instruments**.
-Every newly processed karaoke job therefore offers five backing choices:
-Full song, Just vocals, Instruments, Drums only, and Drums + Vocals. Drum separation also
-produces public **bass** and **other-instruments** downloads, not just drums.
+Every newly processed karaoke job offers seven backing choices:
+Full song, Just vocals, Instruments, Drums only, Drums + Vocals, Bass, and
+Bass + Vocals. Drum separation produces bass and other-instruments downloads.
 The unchanged original is retained; existing pitch/tempo rules determine
 whether an additional transformed full-song download is generated.
 Hover an included option or focus/tap its **Why?** button for an immediate
@@ -598,10 +615,10 @@ previous manual choice, including a drums-only selection without a public
 instrumental download. The preview and submitted request use the same included
 outputs. No user-configured one-part mix is inserted; existing custom mixes,
 vocal splits, cleanup, and standalone pitched-lyrics choices remain independent.
-Karaoke with pitches also exports **Drums + Vocals**, mixed from the selected
-cleaned vocal and drum stems before pitch and tempo adjustments. Existing jobs
-show this backing only if it is present in their manifest; no historical
-processing is triggered.
+Karaoke also exports **Drums + Vocals** and **Bass + Vocals**, mixed from the
+selected cleaned source stems before pitch and tempo adjustments. Existing jobs
+offer only generated audio; use **Add outputs** to generate missing mixes,
+bass analysis and detailed vocal contours without clearing compatible caches.
 On a cold cache, the instrumental and drum/bass/other separation models add
 processing work. Compatible already-computed stages are reused from cache;
 this is not a promise that the additional outputs are cost-free.
@@ -813,12 +830,16 @@ The estimator is [MuScriptor Large](https://github.com/muscriptor/muscriptor),
 conditioned on voice and applied to the full original stem. Its own audio loader
 decodes, averages channels and resamples to mono 16 kHz once. Note events retain
 their source timing and overlapping pitches; no beat-grid quantization or external
-clip segmentation is applied. Notes are discrete MIDI pitches, not measured
-glissandi or cents. Displayed frequencies are nominal equal-tempered values;
-confidence and detuning are unavailable. New pitch JSON uses schema version 2;
-existing version 1 results remain readable snapshots. Instrument bleed may be
-mistaken for voice, and harmonies, noisy recordings and octave errors can also
-produce incorrect or fragmented notes.
+clip segmentation is applied. Note blocks are discrete MIDI events, with nominal
+equal-tempered frequencies and no measured event detuning. A separate CPU
+periodicity estimator measures a continuous, **dark-green dominant-vocal pitch
+curve** from the original isolated vocals, retaining cents, vibrato and slides.
+Silent or uncertain frames leave gaps. It estimates one dominant periodic voice,
+not every overlapping singer; bleed and octave errors can still affect it.
+The curve follows the same output pitch/tempo projection as note events.
+**Bass** and **Bass + Vocals** additionally show actual bass-instrument note
+detections as a differently colored, translucent layer; they do not acquire vocal
+word associations. Historical analyses without these measurements stay readable.
 
 An isolated A10 proof with the current input and transcription settings processed
 a 301.92-second vocal stem in 47.7 seconds, emitting 346 notes with about 11.2 GB
@@ -1070,6 +1091,11 @@ not a second measurement of the rendered waveform**. If unchanged-original
 audio is the available reference, its original playback clock is mapped to
 the output timeline and the UI says so. Original audio bytes and the separate
 lyrics transcript's original-clock timestamps are never transformed.
+
+Note names follow the active key signature consistently in the graph, lyrics,
+keyboard, tuner and exports: for example B-flat minor uses **Bb, Db, Eb, Gb, Ab**,
+not their sharp enharmonics. Original uses the source key; transposed and
+reference-shifted views use their corresponding key. Acoustic pitch is unchanged.
 
 Selecting **Extract lyrics** too adds audio-derived MMS CTC word intervals from
 full source vocals, not interpolated segment times. Word intervals below the
@@ -1338,7 +1364,7 @@ run on the VPS, without acquiring a GPU.
 
 The override accepts `L4`, `L40S`, or the exact CI pool `L40S,A100-80GB` and
 requires an explicit, nonblank `MODAL_APP_NAME` other than `audio-separator`,
-`audio-separator-v2`, `audio-inference-v3` or `audio-inference-v4`, without surrounding whitespace.
+`audio-separator-v2`, `audio-inference-v3`, `audio-inference-v4` or `audio-inference-v5`, without surrounding whitespace.
 The pool is restricted to the run-specific CI app names
 `audio-separator-ci-<run>-<attempt>-smoke` and `...-l40s`.
 If `E2E_MODAL_APP_NAME` is set, it must match.
@@ -1406,7 +1432,7 @@ preparation and required neural postprocessing remain intact.
 production frontend, serves it from a real uvicorn backend, and drives Chromium
 through the UI. It requires Modal credentials and an **explicit isolated**
 `E2E_MODAL_APP_NAME`; the harness rejects all protected production names:
-`audio-separator`, `audio-separator-v2`, `audio-inference-v3` and `audio-inference-v4`.
+`audio-separator`, `audio-separator-v2`, `audio-inference-v3`, `audio-inference-v4` and `audio-inference-v5`.
 It allocates loopback backend/source-server ports and a temporary `DATA_DIR`,
 serializes GPU jobs, and removes its servers and temporary state afterward.
 It never uses `dev-data/`. Existing processing/audio cases use real native and
@@ -1740,7 +1766,7 @@ published rates; CPU and memory are additional. This is not a whole-run cap or a
 guarantee of capacity. Primary smoke and production idle settings are unchanged.
 Three recent successful full GPU jobs took approximately 54–56 minutes; the
 short first-result budget does not make a successful full run a five-minute job.
-Only a passing main run promotes **`audio-inference-v4`** and publishes the
+Only a passing main run promotes **`audio-inference-v5`** and publishes the
 matching web image. Main is already a release branch: batching changes before a
 main push, rather than merely renaming a run “release,” avoids duplicate paid
 gates. Keep `audio-inference-v3` running while old web instances drain; only stop
@@ -1911,13 +1937,13 @@ recordings are included or fetched.
 | `DATA_DIR` | `/data` | Persistent SQLite, uploads, results and reusable source-clock artifacts |
 | `QUEUE_CONCURRENCY` | `1` | VPS audio DAG workers; `0` disables their admission during operator reconciliation |
 | `MODAL_ENVIRONMENT` | `ehpc-audio` | Explicit environment for every backend RPC lookup; a nonblank value overrides the default, while missing/blank/whitespace values use the default, never an ambient profile's `main` |
-| `MODAL_APP_NAME` | `audio-inference-v4` | Finite GPU pool exposing only `infer` |
+| `MODAL_APP_NAME` | `audio-inference-v5` | Finite GPU pool exposing only `infer`; v4 stays untouched until web cutover |
 | `MODEL_VOLUME_NAME` | `audio-separator-models` | Existing verified model volume; mounted read-only in the GPU pool |
 | `PRODUCER_MANIFEST` | `separator/model_manifest.json` | Exact captured image, native producer identities and consumed model assets |
 | `PREPARED_MODELS_ROOT` | `$DATA_DIR/artifacts` | Private shared weight-verification receipts; independent of computed-output namespaces |
 | `MODAL_TEST_GPU` | *(unset)* | Isolated `L4`/`L40S` override or run-specific CI-only `L40S,A100-80GB` pool; production remains `L40S` |
 | `MODAL_GPU_IDLE_SECONDS` | `60` | Positive GPU idle-window seconds, a deployment setting rather than an algorithm version |
-| `OPENROUTER_API_KEY` | *(unset)* | Server-only VPS discovery credential; never sent to Modal or browsers |
+| `OPENROUTER_API_KEY` | *(unset)* | Server-only discovery and requested lyric-conversion credential; never sent to Modal or browsers |
 | `AUTH_OTP_SECRET` | *(required)* | Stable secret of at least 32 bytes for OTP verification; distinct from the invitation secret |
 | `AUTH_INVITE_SECRET` | *(required)* | Stable independent secret of at least 32 bytes for invitation derivation |
 | `AUTH_ORIGIN` | *(required)* | Exact browser origin; HTTPS in production, loopback HTTP for development |
@@ -1957,9 +1983,9 @@ recordings are included or fetched.
    model weights. Credentials and the selected environment must resolve the
    captured volume; there is no fallback to another environment.
 
-   CI and `make deploy-modal` target **`audio-inference-v4`** in **`ehpc-audio`**.
-   This is a breaking producer cutover: deploy v4 first, then update the web
-   release after reviewing and draining old work. Keep v3 available until old
+   CI and `make deploy-modal` target **`audio-inference-v5`** in **`ehpc-audio`**.
+   This is a breaking producer cutover: deploy v5 first, then update the web
+   release after reviewing and draining old work. Keep v4 available until old
    callers have drained; do not replace its producer in place.
 
    The manifest selects the retained immutable producer image plus new local
@@ -2214,8 +2240,9 @@ separator's global ONNX GPU and SongFormer's pinned Torch/Transformers trees.
 [Qwen3-ASR code and weights](https://github.com/QwenLM/Qwen3-ASR) are Apache-2.0;
 the model explicitly supports singing and songs with background music, but
 does not guarantee lyric accuracy. Recognition covers the complete original
-vocal clock in unprompted 25-second contexts, without speech VAD or song/lyric
-text in the recognition prompt.
+vocal clock in initially unprompted 25-second contexts, without speech VAD or
+song/lyric text in the recognition prompt. The language-consistency check may
+additionally test a Korean language hint against the same acoustic context.
 
 [MMS_FA](https://docs.pytorch.org/audio/stable/generated/torchaudio.pipelines.MMS_FA.html)
 provides multilingual CTC frame emissions and forced alignment.

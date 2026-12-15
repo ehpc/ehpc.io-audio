@@ -68,6 +68,18 @@ def fixture() -> tuple[Transcript, PitchAnalysis]:
     return transcript, analysis
 
 
+def test_bass_does_not_acquire_lyric_associations_from_overlap():
+    transcript, analysis = fixture()
+    analysis = replace(
+        analysis, tracks=[*analysis.tracks, PitchTrack("bass", [note(2, 3, 40)])]
+    )
+    for line in lyric_pitch_lines(transcript, analysis):
+        assert all(track.track_index != 2 for track in line.tracks)
+        assert all(
+            track.track_index != 2 for word in line.words for track in word.tracks
+        )
+
+
 def test_partial_and_unanchored_lines_separate_tracks_and_bounds() -> None:
     transcript, analysis = fixture()
     original_text = transcript_export_text(transcript)

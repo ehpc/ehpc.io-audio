@@ -15,6 +15,7 @@ from backend.routes import (
     jobs,
     key_analysis,
     learning_progress,
+    lyric_views,
     results,
     song_search,
     songs,
@@ -43,6 +44,7 @@ def _expensive_work(request: Request) -> bool:
         or (path.startswith("/api/songs/") and path.endswith("/work"))
         or path.endswith("/retry")
         or path.endswith("/pitch-reference/vocals")
+        or path.endswith("/lyric-view")
     )
 
 
@@ -128,6 +130,7 @@ class JobAccess:
                 "pitch-reference",
                 "retry",
                 "learning-progress",
+                "lyric-view",
             }
         ):
             await self.app(scope, receive, send)
@@ -191,21 +194,26 @@ def create_app() -> FastAPI:
                     {"detail": "Workload limit reached"}, status_code=429
                 )
         learning = path.startswith("/api/jobs/") and "/learning-progress" in path
-        if learning and request.method in {"POST", "PATCH"}:
+        lyric_view = path.startswith("/api/jobs/") and "/lyric-view" in path
+        if (learning or lyric_view) and request.method in {"POST", "PATCH"}:
             chunks = []
             size = 0
             async for chunk in request.stream():
                 size += len(chunk)
                 if size > 4096:
                     return JSONResponse(
-                        {"detail": "Learning progress payload is too large"},
+                        {
+                            "detail": "Lyric display payload is too large"
+                            if lyric_view
+                            else "Learning progress payload is too large"
+                        },
                         status_code=413,
                         headers={"Cache-Control": "no-store"},
                     )
                 chunks.append(chunk)
             request._body = b"".join(chunks)
         response = await call_next(request)
-        if learning:
+        if learning or lyric_view:
             response.headers["Cache-Control"] = "no-store"
         if user is not None and unsafe and path != "/api/auth/logout":
             response.set_cookie(
@@ -227,6 +235,7 @@ def create_app() -> FastAPI:
     fastapi_app.include_router(jobs.router, prefix="/api")
     fastapi_app.include_router(results.router, prefix="/api")
     fastapi_app.include_router(learning_progress.router, prefix="/api")
+    fastapi_app.include_router(lyric_views.router, prefix="/api")
     fastapi_app.include_router(key_analysis.router, prefix="/api")
     fastapi_app.include_router(status.router, prefix="/api")
     fastapi_app.include_router(song_search.router, prefix="/api")

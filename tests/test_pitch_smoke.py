@@ -29,6 +29,18 @@ def test_deployed_full_singing_per_stem_words_and_fractional_transform(
     source_path = tmp_path / "auld-lang-syne-full.ogg"
     source_path.write_bytes(source)
     context = gpu_context(tmp_path / "computed")
+    infer = context.infer
+    bass_source = []
+
+    def capture_bass(request, key):
+        result = infer(request, key)
+        if request.operation == "pitch" and request.parameters == {
+            "instrument": "bass"
+        }:
+            bass_source.append(result)
+        return result
+
+    context.infer = capture_bass
     result = run_processing(
         source_path,
         SeparationOptions(
@@ -43,7 +55,13 @@ def test_deployed_full_singing_per_stem_words_and_fractional_transform(
         context,
     )
     elapsed = time.monotonic() - started
-    assert list(result.audio) == ["vocals", "lead", "backing", "drums-vocals"]
+    assert list(result.audio) == [
+        "vocals",
+        "lead",
+        "backing",
+        "drums-vocals",
+        "bass-vocals",
+    ]
     assert result.pitch_json is not None
     analysis = pitch_from_json(result.pitch_json)
     transcript = result.transcript
@@ -58,13 +76,14 @@ def test_deployed_full_singing_per_stem_words_and_fractional_transform(
         )
         for label, audio in result.audio.items():
             (directory / f"{label}.mp3").write_bytes(audio.data)
-        for track in analysis.tracks:
+        for track in analysis.tracks[:-1]:
             stem_data = result.audio[track.label].data
             key = context.key("pitch", digest(stem_data))
             raw = context.root / "inference" / f"{key}.bin"
             (directory / f"{track.label}-source-notes.json").write_bytes(
                 raw.read_bytes()
             )
+        (directory / "bass-source-notes.json").write_bytes(bass_source[0])
         (directory / "runtime.json").write_text(
             json.dumps(
                 {
@@ -78,7 +97,18 @@ def test_deployed_full_singing_per_stem_words_and_fractional_transform(
             ),
             "utf-8",
         )
-    assert [track.label for track in analysis.tracks] == ["vocals", "lead", "backing"]
+    assert [track.label for track in analysis.tracks] == [
+        "vocals",
+        "lead",
+        "backing",
+        "bass",
+    ]
+    assert all(not note.word_indices for note in analysis.tracks[-1].notes)
+    assert all(
+        track.contour_model is not None and track.contour
+        for track in analysis.tracks[:-1]
+    )
+    assert len(bass_source) == 1
     assert 141 < analysis.source_duration_s < 142
     backing_path = tmp_path / "drums-vocals.mp3"
     backing_path.write_bytes(result.audio["drums-vocals"].data)

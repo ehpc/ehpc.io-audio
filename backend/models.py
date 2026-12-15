@@ -34,7 +34,12 @@ from separator.lyrics import (
 )
 from separator.lyrics_reference import ReferenceReview
 from separator.options import SeparationOptions
-from separator.pitch import PitchAnalysis, pitch_from_json, pitch_to_json
+from separator.pitch import (
+    PitchAnalysis,
+    pitch_from_json,
+    pitch_to_json,
+    respell_analysis,
+)
 from separator.pitched_lyrics import PitchedLyricsTrack, pitched_lyrics_tracks
 from separator.progress import JobPhase
 from separator.song_search import MAX_PLAY_COUNT, RESULT_LIMIT, trusted_thumbnail_url
@@ -362,9 +367,13 @@ def job_progress(
 def job_to_dto(
     job: JobRecord, position: int | None, song_id: int | None = None
 ) -> JobDTO:
-    pitch = pitch_from_json(job.pitch_json) if job.pitch_json else None
-    title = header_title(job.title)
     output_key = transposed_key(job.original_key, job.options.pitch_semitones)
+    pitch = (
+        respell_analysis(pitch_from_json(job.pitch_json), output_key)
+        if job.pitch_json
+        else None
+    )
+    title = header_title(job.title)
     associations = (
         lyric_pitch_lines(job.transcript, pitch)
         if job.transcript is not None and pitch is not None

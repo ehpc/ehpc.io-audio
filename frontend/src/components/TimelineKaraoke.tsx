@@ -3,7 +3,9 @@ import type { JobDTO, LearningHint, LyricPitchTrackDTO, PitchNoteDTO } from "~/a
 import { currentKaraokeLine, karaokeLines, karaokeWordState, type KaraokeLine, type KaraokePart, type KaraokeWord } from "~/lib/karaoke";
 import { Button } from "~/components/button";
 import { Tooltip, TooltipTrigger } from "~/components/tooltip";
-import { studyHint, studyParts } from "~/lib/learning";
+import { lyricHint as hintText } from "~/lib/learning";
+import { useLyricDisplay } from "~/lib/lyricDisplay";
+import LyricDisplayControls from "~/components/LyricDisplayControls";
 
 // Percent of the normal reader size; shared by inline and fullscreen views.
 export const LYRIC_FONT = { default: 200, min: 75, max: 400, step: 25 } as const;
@@ -57,15 +59,9 @@ function displayParts(parts: KaraokePart[]): (string | DisplayWord)[] {
   return result;
 }
 
-const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-function hintText(text: string, hint: LearningHint | undefined): string {
-  if (!hint || hint === "full") return text;
-  return studyParts(text).map(part => part.word ? studyHint(part.text, hint)
-    : hint === "hidden" ? Array.from(graphemes.segment(part.text), item => /^\s+$/u.test(item.segment) ? item.segment : "•").join("")
-      : part.text).join("");
-}
 
 export default function TimelineKaraoke(props: TimelineKaraokeProps) {
+  const display = useLyricDisplay(() => props.job);
   const lines = createMemo(() => karaokeLines(props.job));
   const current = createMemo(() => currentKaraokeLine(lines(), props.position));
   const next = createMemo(() => {
@@ -161,6 +157,7 @@ export default function TimelineKaraoke(props: TimelineKaraokeProps) {
   });
   createEffect(() => {
     current(); next(); showPitches(); props.notes; props.fontSize; props.learningHint;
+    display.mode(); display.english(); display.states();
     scheduleFit();
   });
   let previous: KaraokeLine | null = null;
@@ -185,6 +182,7 @@ export default function TimelineKaraoke(props: TimelineKaraokeProps) {
 
   return <>
     <div class="timeline-karaoke-controls">
+      <LyricDisplayControls display={display} />
       <Show when={!props.fit}>
         <Button type="button" variant={showPitches() ? "secondary" : "outline"} aria-pressed={showPitches()} onClick={togglePitches}>Pitches</Button>
       </Show>
@@ -217,11 +215,11 @@ export default function TimelineKaraoke(props: TimelineKaraokeProps) {
       <Show when={!props.fit && unscheduled().length > 0}>
         <details>
           <summary>Unscheduled lyrics ({unscheduled().length})</summary>
-          <For each={unscheduled()}>{line => <p>{line.text}</p>}</For>
+          <For each={unscheduled()}>{line => <p>{display.text(line.text)}<Show when={display.translation(line.text)}>{english => <span lang="en" class="lyric-english-line">{hintText(english(), props.learningHint)}</span>}</Show></p>}</For>
         </details>
       </Show>
     </div>
-    <section ref={reader} class="timeline-karaoke" classList={{ "timeline-karaoke-with-pitches": showPitches(), "timeline-karaoke-empty": !current() }} tabIndex={0} aria-label="Current karaoke line" aria-live="off" style={{ "--karaoke-scale": (props.fontSize ?? LYRIC_FONT.default) / 100 }}
+    <section ref={reader} class="timeline-karaoke" classList={{ "timeline-karaoke-with-pitches": showPitches(), "timeline-karaoke-empty": !current(), "timeline-karaoke-translated": visibleRows().some(({ line }) => Boolean(display.translation(line.text))) }} tabIndex={0} aria-label="Current karaoke line" aria-live="off" style={{ "--karaoke-scale": (props.fontSize ?? LYRIC_FONT.default) / 100 }}
       onClick={event => {
         if (event.target instanceof Element && !event.target.closest(".timeline-karaoke-pitches, .timeline-karaoke-line-pitches")) {
           (event.target.closest<HTMLElement>('[aria-label="Current lyrics"], [aria-label="Next lyrics"]') ?? reader)?.focus({ preventScroll: true });
@@ -251,7 +249,7 @@ export default function TimelineKaraoke(props: TimelineKaraokeProps) {
                 aria-label={`Estimated pitches for this line: ${lineLabels().join(" ")}`}>~{lineLabels().join(" ")}</span>
             </Show>
             <For each={displayParts(line.parts)}>{part => {
-              if (typeof part === "string") return hintText(part, props.learningHint);
+              if (typeof part === "string") return hintText(display.text(part, line.text), props.learningHint);
               const state = createMemo(() => karaokeWordState(part.word.timing, props.position));
               const association = line.pitchAssociation?.words.find(word => word.token_index === part.word.tokenIndex);
               const labels = createMemo(() => line.pitchAssociation
@@ -260,16 +258,17 @@ export default function TimelineKaraoke(props: TimelineKaraokeProps) {
               return <span class="timeline-karaoke-cell">
                 <Show when={showPitches() && labels()?.length}>
                   <span class="timeline-karaoke-pitches" role="group" tabIndex={0}
-                    aria-label={`${association?.origin === "interpolated" ? "Estimated pitches" : "Pitches"} for ${part.word.text}: ${labels()!.join(" ")}`}>{association?.origin === "interpolated" ? "~" : ""}{labels()!.join(" ")}</span>
+                    aria-label={`${association?.origin === "interpolated" ? "Estimated pitches" : "Pitches"} for ${display.text(part.word.text, line.text)}: ${labels()!.join(" ")}`}>{association?.origin === "interpolated" ? "~" : ""}{labels()!.join(" ")}</span>
                 </Show>
                 <span class="timeline-karaoke-lyric"><Tooltip text="Estimated word timing" disabled={part.word.timingOrigin !== "estimated"}><TooltipTrigger as="span" class="timeline-karaoke-word"
                   data-state={state().state}
                   data-timing={part.word.timingOrigin}
                   aria-current={line === current() && state().state === "active" ? "true" : undefined}
                   style={{ "--karaoke-progress": `${state().progress * 100}%` }}
-                >{hintText(part.word.text, props.learningHint)}</TooltipTrigger></Tooltip>{hintText(part.suffix, props.learningHint)}</span>
+                >{hintText(display.text(part.word.text, line.text), props.learningHint)}</TooltipTrigger></Tooltip>{hintText(part.suffix, props.learningHint)}</span>
               </span>;
             }}</For>
+            <Show when={display.translation(line.text)}>{english => <span lang="en" class="timeline-karaoke-english">{hintText(english(), props.learningHint)}</span>}</Show>
           </p>
         }}</For>
       </Show>

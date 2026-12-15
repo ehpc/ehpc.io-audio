@@ -48,12 +48,13 @@ describe("expectedStems", () => {
 
   it("adds the canonical karaoke backing only while karaoke is selected", () => {
     const karaoke = { ...NONE, detect_pitch: true, pitch_semitones: 2, tempo_percent: 125 };
-    expect(expectedStems(karaoke)).toEqual(["song", "drums-vocals"]);
+    expect(expectedStems(karaoke)).toEqual(["song", "drums-vocals", "bass-vocals"]);
     expect(expectedStems({ ...karaoke, detect_pitch: false })).toEqual(["song"]);
     expect(expectedStems({ ...NONE, extract_pitched_lyrics: true })).toEqual([]);
     expect(displayOutputLabel("drums-vocals", karaoke)).toBe("Drums + Vocals (pitch +2 st, tempo 125%)");
+    expect(displayOutputLabel("bass-vocals", karaoke)).toBe("Bass + Vocals (pitch +2 st, tempo 125%)");
     expect(expectedStems({ ...karaoke, dereverb: true, mixes: [MIX("mix-1", ["vocals", "drums"], "My backing")] }))
-      .toEqual(["song", "drums-vocals", "mix-1"]);
+      .toEqual(["song", "drums-vocals", "bass-vocals", "mix-1"]);
   });
 
   it("emits one result per queued mix, labelled by its stable id", () => {

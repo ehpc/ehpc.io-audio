@@ -1,6 +1,7 @@
 """Dependency-free pitch/word timeline contract shared by worker and web."""
 
 import json
+import re
 from dataclasses import asdict, dataclass, field, replace
 from math import floor, isfinite
 from typing import Literal
@@ -11,8 +12,40 @@ NOTE_NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
 MODEL = "MuScriptor/muscriptor-large"
 
 
-def note_name(midi: int) -> str:
-    return f"{NOTE_NAMES[midi % 12]}{midi // 12 - 1}"
+def note_name(midi: int, musical_key: str | None = None) -> str:
+    """Spell scale tones diatonically; chromatic tones follow the key's bias."""
+    match = re.fullmatch(
+        r"([A-G])([b#♭♯]?) (major|minor)(?: \([+-][\d.]+ cents\))?", musical_key or ""
+    )
+    if not match:
+        return f"{NOTE_NAMES[midi % 12]}{midi // 12 - 1}"
+    letters = "CDEFGAB"
+    naturals = (0, 2, 4, 5, 7, 9, 11)
+    letter = letters.index(match[1])
+    accidental = {"b": -1, "♭": -1, "#": 1, "♯": 1}.get(match[2], 0)
+    tonic = (naturals[letter] + accidental) % 12
+    intervals = (
+        (0, 2, 3, 5, 7, 8, 10) if match[3] == "minor" else (0, 2, 4, 5, 7, 9, 11)
+    )
+    spellings = []
+    for index, interval in enumerate(intervals):
+        degree = (letter + index) % 7
+        delta = (tonic + interval - naturals[degree]) % 12
+        if delta > 6:
+            delta -= 12
+        spellings.append((letters[degree], delta, (tonic + interval) % 12))
+    chosen = next((item for item in spellings if item[2] == midi % 12), None)
+    if chosen is None:
+        flat = sum(item[1] for item in spellings) < 0
+        names = (
+            ("C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B")
+            if flat
+            else NOTE_NAMES
+        )
+        return f"{names[midi % 12]}{midi // 12 - 1}"
+    name, delta, _ = chosen
+    octave = (midi - naturals[letters.index(name)] - delta) // 12 - 1
+    return f"{name}{'b' * -delta if delta < 0 else '#' * delta}{octave}"
 
 
 @dataclass(frozen=True)
@@ -58,9 +91,18 @@ class PitchNote:
 
 
 @dataclass(frozen=True)
+class PitchContourPoint:
+    time_s: float
+    frequency_hz: float | None
+    confidence: float
+
+
+@dataclass(frozen=True)
 class PitchTrack:
     label: str
     notes: list[PitchNote]
+    contour: list[PitchContourPoint] = field(default_factory=list)
+    contour_model: str | None = None
 
     def __post_init__(self) -> None:
         if any(
@@ -126,6 +168,8 @@ def pitch_from_json(data: str) -> PitchAnalysis:
                 )
                 for note in track["notes"]
             ],
+            contour=[PitchContourPoint(**point) for point in track.get("contour", [])],
+            contour_model=track.get("contour_model"),
         )
         for track in value["tracks"]
     ]
@@ -155,6 +199,23 @@ def assemble_pitch_prediction(payload: bytes, label: str = "vocals") -> PitchAna
     return PitchAnalysis(duration, duration, [PitchTrack(label, notes)])
 
 
+def respell_analysis(analysis: PitchAnalysis, musical_key: str | None) -> PitchAnalysis:
+    """Return a display projection without modifying persisted acoustic data."""
+    if not musical_key:
+        return analysis
+    tracks = []
+    for track in analysis.tracks:
+        notes = []
+        for note in track.notes:
+            projected = replace(note)
+            object.__setattr__(
+                projected, "note", note_name(floor(note.midi + 0.5), musical_key)
+            )
+            notes.append(projected)
+        tracks.append(replace(track, notes=notes))
+    return replace(analysis, tracks=tracks)
+
+
 def transform_analysis(
     source: PitchAnalysis,
     pitch_semitones: float,
@@ -169,6 +230,7 @@ def transform_analysis(
     boundaries or split-voice recognition are inferred.
     """
     rate = tempo_percent / 100
+    frequency_ratio = 2 ** (pitch_semitones / 12)
     aligned = [
         replace(w, start_s=w.start_s / rate, end_s=w.end_s / rate)
         for w in (words or [])
@@ -182,23 +244,39 @@ def transform_analysis(
             while first < len(aligned) and aligned[first].end_s <= start:
                 first += 1
             indices = []
-            for index in range(first, len(aligned)):
-                word = aligned[index]
-                if word.start_s >= end:
-                    break
-                if min(end, word.end_s) - max(start, word.start_s) >= 0.02 / rate:
-                    indices.append(index)
+            if track.label != "bass":
+                for index in range(first, len(aligned)):
+                    word = aligned[index]
+                    if word.start_s >= end:
+                        break
+                    if min(end, word.end_s) - max(start, word.start_s) >= 0.02 / rate:
+                        indices.append(index)
             notes.append(
                 replace(
                     note,
                     start_s=start,
                     end_s=end,
                     midi=note.midi + pitch_semitones,
-                    frequency_hz=note.frequency_hz * 2 ** (pitch_semitones / 12),
+                    frequency_hz=note.frequency_hz * frequency_ratio,
                     word_indices=indices,
                 )
             )
-        tracks.append(PitchTrack(track.label, notes))
+        tracks.append(
+            replace(
+                track,
+                notes=notes,
+                contour=[
+                    replace(
+                        point,
+                        time_s=point.time_s / rate,
+                        frequency_hz=point.frequency_hz * frequency_ratio
+                        if point.frequency_hz is not None
+                        else None,
+                    )
+                    for point in track.contour
+                ],
+            )
+        )
     return replace(
         source,
         duration_s=source.source_duration_s / rate,
@@ -226,9 +304,9 @@ def restore_source_analysis(analysis: PitchAnalysis) -> PitchAnalysis:
             for word in analysis.words
         ],
         tracks=[
-            PitchTrack(
-                track.label,
-                [
+            replace(
+                track,
+                notes=[
                     replace(
                         note,
                         start_s=note.start_s * rate,
@@ -237,6 +315,16 @@ def restore_source_analysis(analysis: PitchAnalysis) -> PitchAnalysis:
                         frequency_hz=note.frequency_hz / frequency_ratio,
                     )
                     for note in track.notes
+                ],
+                contour=[
+                    replace(
+                        point,
+                        time_s=point.time_s * rate,
+                        frequency_hz=point.frequency_hz / frequency_ratio
+                        if point.frequency_hz is not None
+                        else None,
+                    )
+                    for point in track.contour
                 ],
             )
             for track in analysis.tracks

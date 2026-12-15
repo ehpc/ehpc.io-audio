@@ -16,6 +16,7 @@ from separator.stems import (
     LEAD_BACKING_STEMS,
     VOCALS_STEM,
 )
+from separator.vocal_contour import CONTOUR_MODEL, CONTOUR_VERSION
 
 
 def output_identity(label: str, options: SeparationOptions) -> str:
@@ -23,9 +24,10 @@ def output_identity(label: str, options: SeparationOptions) -> str:
     components = (
         mix.components
         if mix
-        else ("drums", "vocals")
-        if label == "drums-vocals"
-        else None
+        else {
+            "drums-vocals": ("drums", "vocals"),
+            "bass-vocals": ("bass", "vocals"),
+        }.get(label)
     )
     if components is not None:
         parts = sorted(
@@ -40,9 +42,10 @@ def output_display_name(label: str, options: SeparationOptions) -> str:
     components = (
         mix.components
         if mix
-        else ("drums", "vocals")
-        if label == "drums-vocals"
-        else None
+        else {
+            "drums-vocals": ("drums", "vocals"),
+            "bass-vocals": ("bass", "vocals"),
+        }.get(label)
     )
     name = options.display_name(label)
     if mix:
@@ -170,9 +173,10 @@ def signatures(options: SeparationOptions) -> dict[str, str]:
         components = (
             mix.components
             if mix
-            else ("drums", "vocals")
-            if label == "drums-vocals"
-            else None
+            else {
+                "drums-vocals": ("drums", "vocals"),
+                "bass-vocals": ("bass", "vocals"),
+            }.get(label)
         )
         labels = (
             [options.component_label(component) for component in components]
@@ -196,10 +200,20 @@ def signatures(options: SeparationOptions) -> dict[str, str]:
             cache_versions.REFERENCE_POLICY,
         )
     if options.needs_pitch:
+        pitch_labels = [
+            *options.pitch_labels,
+            *(["bass"] if options.detect_pitch else []),
+        ]
         identities["pitch"] = cache_key(
-            stems(options.pitch_labels),
+            stems(pitch_labels),
             producer().operation_identity("pitch"),
-            options.pitch_labels,
+            pitch_labels,
+            [
+                CONTOUR_MODEL,
+                CONTOUR_VERSION,
+                cache_versions.binary_revision("ffmpeg"),
+                cache_versions.package_revision("numpy"),
+            ],
             options.pitch_semitones,
             options.tempo_percent,
         )

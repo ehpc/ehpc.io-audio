@@ -9,6 +9,8 @@ import type { MicrophonePitch } from "~/lib/microphonePitch";
 import { sameMediaSession } from "~/lib/mediaSession";
 import { DEFAULT_TIMING_VOLUME, TimingAudio, TimingAudioOutput } from "~/lib/timingAudio";
 import { lexicalMatches } from "~/lib/karaoke";
+import { transposeKey } from "~/lib/music";
+import { LyricDisplayProvider, useLyricDisplay } from "~/lib/lyricDisplay";
 import { FULL_TIMING_LEVEL, TIMING_HINT_LABELS, timingSelection, timingPracticeLines, type TimingHintLevel } from "~/lib/timingPractice";
 import { Button } from "~/components/button";
 import { Tooltip, TooltipButton, TooltipTrigger } from "~/components/tooltip";
@@ -16,6 +18,7 @@ import TimelineKaraoke, { LYRIC_FONT } from "./TimelineKaraoke";
 import PianoKeyboard from "./PianoKeyboard";
 import KaraokeFullscreen from "./KaraokeFullscreen";
 import MicrophoneTuner from "./MicrophoneTuner";
+import VocalPitchContour from "./VocalPitchContour";
 
 interface PitchViewProps {
   job: JobDTO;
@@ -35,10 +38,9 @@ const AXIS_PADDING = 2;
 const OCTAVE_OFFSETS = [-OCTAVE, OCTAVE];
 const HINT_LEVELS: LearningHint[] = ["full", "partial", "first", "hidden"];
 
-function shiftReferenceNote(note: PitchNoteDTO, semitones: number): PitchNoteDTO {
-  if (semitones === 0) return note;
+function shiftReferenceNote(note: PitchNoteDTO, semitones: number, key?: string | null): PitchNoteDTO {
   const midi = note.midi + semitones;
-  return { ...note, midi, note: noteName(Math.round(midi)), frequency_hz: note.frequency_hz * 2 ** (semitones / 12) };
+  return { ...note, midi, note: noteName(Math.round(midi), key), frequency_hz: note.frequency_hz * 2 ** (semitones / 12) };
 }
 function timeLabel(seconds: number): string {
   const centiseconds = Math.round(seconds * 100);
@@ -103,6 +105,8 @@ interface HoverAnchor {
 
 const PitchTimeline: Component<PitchViewProps> = (props) => {
   const analysis = () => props.job.pitch!;
+  const lyrics = useLyricDisplay(() => props.job);
+  const activeKey = () => transposeKey(props.job.output_key ?? transposeKey(props.job.original_key, props.job.options.pitch_semitones), referenceShift());
   const timingLines = createMemo(() => timingPracticeLines(props.job));
   const lyricLines = createMemo(() => timelineLines(props.job));
   const hasWordLane = () => Boolean(analysis().word_alignment || analysis().words.length > 0);
@@ -323,7 +327,7 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
     });
   };
   const showNoteTooltip = (target: Element, note: PitchNoteDTO) => {
-    showTooltip(target, note, note.word_indices.map(index => analysis().words[index]?.text).filter(Boolean).join(" "), note.note);
+    showTooltip(target, note, bassNotes().includes(note) ? "Bass" : note.word_indices.map(index => lyrics.text(analysis().words[index]?.text ?? "")).filter(Boolean).join(" "), note.note);
   };
   const updateHoverPosition = (event: PointerEvent, target: Element, key: object) => {
     if ((event.pointerType !== "mouse" && event.pointerType !== "pen") ||
@@ -341,10 +345,10 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
   };
   const hoverNote = (event: PointerEvent, target: Element, note: PitchNoteDTO) => {
     if (updateHoverPosition(event, target, note)) return;
-    hoverTooltip(event, target, note, note.word_indices.map(index => analysis().words[index]?.text).filter(Boolean).join(" "), note.note);
+    hoverTooltip(event, target, note, bassNotes().includes(note) ? "Bass" : note.word_indices.map(index => lyrics.text(analysis().words[index]?.text ?? "")).filter(Boolean).join(" "), note.note);
   };
   const hoverWord = (event: PointerEvent, target: Element, word: { text: string }) => {
-    if (!updateHoverPosition(event, target, word)) hoverTooltip(event, target, word, word.text);
+    if (!updateHoverPosition(event, target, word)) hoverTooltip(event, target, word, lyrics.text(word.text));
   };
   const scrollTooltip = () => {
     const focused = document.activeElement;
@@ -438,24 +442,18 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
       max: values.length ? Math.min(MAX_REFERENCE_SHIFT, 127 - Math.max(...values)) : MAX_REFERENCE_SHIFT,
     };
   });
-  const notes = createMemo(() => sourceNotes().map(note => shiftReferenceNote(note, referenceShift())));
+  const notes = createMemo(() => sourceNotes().map(note => shiftReferenceNote(note, referenceShift(), activeKey())));
   const guideNotes = createMemo(() => {
     if (!octaveGuides()) return [];
     const guides: PitchNoteDTO[] = [];
     for (const note of notes()) {
       for (const offset of OCTAVE_OFFSETS) {
-        if (note.midi + offset >= 0 && note.midi + offset <= 127) guides.push(shiftReferenceNote(note, offset));
+        if (note.midi + offset >= 0 && note.midi + offset <= 127) guides.push(shiftReferenceNote(note, offset, activeKey()));
       }
     }
     return guides;
   });
-  const pianoRangeNotes = createMemo(() => allSourceNotes().map(note => shiftReferenceNote(note, referenceShift())));
-  const rows = createMemo(() => {
-    const values = sourceNotes().map(note => Math.round(note.midi));
-    const low = values.length ? Math.max(0, Math.min(...values) + shiftBounds().min - OCTAVE - AXIS_PADDING) : 48;
-    const high = values.length ? Math.min(127, Math.max(...values) + shiftBounds().max + OCTAVE + AXIS_PADDING) : 72;
-    return Array.from({ length: high - low + 1 }, (_, index) => high - index);
-  });
+  const pianoRangeNotes = createMemo(() => allSourceNotes().map(note => shiftReferenceNote(note, referenceShift(), activeKey())));
   const pitchHeight = () => rows().length * ROW_HEIGHT;
   const width = () => Math.max(600, analysis().duration_s * zoom());
   const ticks = createMemo<TimeTick[]>(() => {
@@ -466,12 +464,13 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
     });
   });
   const output = (key: string) => props.outputs.find(item => item.identity === key)
-    ?? props.outputs.find(item => item.label === key && ["song", "vocals", "instruments", "drums", "drums-vocals"].includes(key));
+    ?? (key === "bass-vocals" ? props.outputs.find(item => item.identity === `mix:${props.job.options.decrowd ? "bass:decrowded" : "bass"},${props.job.options.decrowd_vocals ? "vocals-decrowded" : "vocals"}${props.job.options.dereverb ? "-dry" : ""}`) : undefined)
+    ?? props.outputs.find(item => item.label === key && ["song", "vocals", "instruments", "drums", "drums-vocals", "bass", "bass-vocals"].includes(key));
   const hasOutput = (label: string) => Boolean(output(label));
   const hasVocals = () => hasOutput("vocals") || recoveredVocals() || props.job.has_pitch_vocals;
   const hasSong = () => hasOutput("song") || props.originalWorkId !== null;
   const otherReferences = () => props.outputs.filter(item =>
-    !["vocals", "song", "instruments", "drums", "drums-vocals"].some(role => output(role) === item));
+    !["vocals", "song", "instruments", "drums", "drums-vocals", "bass", "bass-vocals"].some(role => output(role) === item));
   const initialTrack = track()?.label;
   const [reference, setReference] = createSignal(
     hasSong() ? "song"
@@ -480,6 +479,25 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
           : hasOutput("drums-vocals") ? "drums-vocals" : hasOutput("instruments") ? "instruments"
             : hasOutput("drums") ? "drums" : otherReferences()[0]?.identity ?? "song",
   );
+  const bassNotes = createMemo(() => (reference() === "bass" || reference() === "bass-vocals")
+    ? (analysis().tracks.find(item => item.label === "bass")?.notes ?? []).map(note => shiftReferenceNote(note, referenceShift(), activeKey())) : []);
+  const rows = createMemo(() => {
+    let minimum = Infinity, maximum = -Infinity;
+    for (const note of [...sourceNotes(), ...(reference() === "bass" || reference() === "bass-vocals" ? analysis().tracks.find(item => item.label === "bass")?.notes ?? [] : [])]) {
+      minimum = Math.min(minimum, Math.round(note.midi));
+      maximum = Math.max(maximum, Math.round(note.midi));
+    }
+    for (const point of track()?.contour ?? []) {
+      if (point.frequency_hz !== null && point.frequency_hz > 0) {
+        const midi = Math.round(69 + 12 * Math.log2(point.frequency_hz / 440));
+        minimum = Math.min(minimum, midi);
+        maximum = Math.max(maximum, midi);
+      }
+    }
+    const low = Number.isFinite(minimum) ? Math.max(0, minimum + shiftBounds().min - OCTAVE - AXIS_PADDING) : 48;
+    const high = Number.isFinite(maximum) ? Math.min(127, maximum + shiftBounds().max + OCTAVE + AXIS_PADDING) : 72;
+    return Array.from({ length: high - low + 1 }, (_, index) => high - index);
+  });
   const sourceClock = (label = reference()) => label === "song" && !hasOutput("song");
   const referenceUrl = (label = reference()) => {
     const ref = output(label);
@@ -569,6 +587,9 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
     previous.load();
     sources[oldSlot][1]({ url: undefined });
     setReference(candidate.label);
+    setSelectedNote(null);
+    dismissTooltip();
+    setVerticalBrowsing(false);
     if (candidate.learningEntry) setLearningLoading(false);
     syncMediaDuration();
     internalSeekTime = null;
@@ -892,7 +913,15 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
   createEffect(() => {
     // Center on the source register on track changes, not each display shift:
     // transposition must move reference notes within the viewport.
-    const pitches = sourceNotes().map(note => note.midi).sort((left, right) => left - right);
+    const bass = reference() === "bass" || reference() === "bass-vocals"
+      ? analysis().tracks.find(item => item.label === "bass")?.notes ?? [] : [];
+    const pitches = (bass.length ? bass : sourceNotes()).map(note => note.midi);
+    if (!pitches.length) {
+      for (const point of track()?.contour ?? []) {
+        if (point.frequency_hz !== null && point.frequency_hz > 0) pitches.push(69 + 12 * Math.log2(point.frequency_hz / 440));
+      }
+    }
+    pitches.sort((left, right) => left - right);
     if (!viewport || pitches.length === 0) return;
     const middle = pitches[Math.floor(pitches.length / 2)];
     const rowCenter = 32 + (rows()[0] - middle + 0.5) * ROW_HEIGHT;
@@ -902,7 +931,7 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
   const followVerticalPitch = (time: number) => {
     if (!viewport || !follow() || browsing() || verticalBrowsing() || gestureActive() || (userScroll && userScrolled)) return;
     const active: number[] = [];
-    for (const note of notes()) {
+    for (const note of bassNotes().length ? bassNotes() : notes()) {
       if (note.start_s <= time && time < note.end_s) active.push(Math.round(note.midi));
     }
     if (!active.length) { cancelVerticalFollow(); return; }
@@ -951,7 +980,7 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
   };
 
   const BackgroundControls = () => (
-        <div role="group" aria-label="Pitch background audio" aria-busy={Boolean(pendingReference())} aria-describedby={!hasOutput("instruments") || !hasOutput("drums") || !hasOutput("drums-vocals") ? backgroundHelpId : undefined}
+        <div role="group" aria-label="Pitch background audio" aria-busy={Boolean(pendingReference())} aria-describedby={!hasOutput("instruments") || !hasOutput("drums") || !hasOutput("drums-vocals") || !hasOutput("bass") || !hasOutput("bass-vocals") ? backgroundHelpId : undefined}
           class="pitch-background-controls flex min-w-0 max-w-full flex-wrap items-center gap-2">
           <span>Background audio</span>
           <Button type="button" class="h-auto min-h-11 max-w-full whitespace-normal" variant={reference() === "song" ? "secondary" : "outline"} aria-pressed={reference() === "song"} disabled={!hasSong()} onClick={() => changeReference("song")}>Full song</Button>
@@ -959,6 +988,8 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
           <Button type="button" class="h-auto min-h-11 max-w-full whitespace-normal" variant={reference() === "instruments" ? "secondary" : "outline"} aria-pressed={reference() === "instruments"} disabled={!hasOutput("instruments")} onClick={() => changeReference("instruments")}>{displayOutputLabel("Instruments", props.job.options)}</Button>
           <Button type="button" class="h-auto min-h-11 max-w-full whitespace-normal" variant={reference() === "drums" ? "secondary" : "outline"} aria-pressed={reference() === "drums"} disabled={!hasOutput("drums")} onClick={() => changeReference("drums")}>{displayOutputLabel("Drums only", props.job.options)}</Button>
           <Button type="button" class="h-auto min-h-11 max-w-full whitespace-normal" variant={reference() === "drums-vocals" ? "secondary" : "outline"} aria-pressed={reference() === "drums-vocals"} disabled={!hasOutput("drums-vocals")} onClick={() => changeReference("drums-vocals")}>{displayOutputLabel("Drums + Vocals", props.job.options)}</Button>
+          <Button type="button" class="h-auto min-h-11 max-w-full whitespace-normal" variant={reference() === "bass" ? "secondary" : "outline"} aria-pressed={reference() === "bass"} disabled={!hasOutput("bass")} onClick={() => changeReference("bass")}>{displayOutputLabel("Bass", props.job.options)}</Button>
+          <Button type="button" class="h-auto min-h-11 max-w-full whitespace-normal" variant={reference() === "bass-vocals" ? "secondary" : "outline"} aria-pressed={reference() === "bass-vocals"} disabled={!hasOutput("bass-vocals")} onClick={() => changeReference("bass-vocals")}>{displayOutputLabel("Bass + Vocals", props.job.options)}</Button>
           <For each={otherReferences()}>{item => <Button type="button" class="h-auto min-h-11 max-w-full whitespace-normal" variant={reference() === item.identity ? "secondary" : "outline"} aria-pressed={reference() === item.identity} onClick={() => changeReference(item.identity)}>{item.display_name}</Button>}</For>
           <Show when={pendingReference()}><span class="pitch-loading-overlay" role="status"><span class="pitch-loading-spinner" aria-hidden="true" />Loading background audio…</span></Show>
         </div>
@@ -1030,7 +1061,7 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
       <div class="pitch-controls">
         <label>Vocal stem
           <select aria-label="Pitch vocal stem" value={track()?.label} onChange={event => setTrackLabel(event.currentTarget.value)}>
-            <For each={analysis().tracks}>{item => <option value={item.label}>{item.label}</option>}</For>
+            <For each={analysis().tracks.filter(item => item.label !== "bass")}>{item => <option value={item.label}>{item.label}</option>}</For>
           </select>
         </label>
         <BackgroundControls />
@@ -1047,8 +1078,8 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
       </div>
       <details>
         <summary>Playback details</summary>
-        <Show when={!hasOutput("instruments") || !hasOutput("drums") || !hasOutput("drums-vocals")}>
-          <p id={backgroundHelpId} class="text-xs text-muted-foreground">Only generated audio is available in this job. Select “Extract instruments” for instruments or “Split drums, bass &amp; other instruments” together with pitch analysis for drums and the drums-and-vocals mix.</p>
+        <Show when={!hasOutput("instruments") || !hasOutput("drums") || !hasOutput("drums-vocals") || !hasOutput("bass") || !hasOutput("bass-vocals")}>
+          <p id={backgroundHelpId} class="text-xs text-muted-foreground">Only generated audio is available. Older jobs may lack bass or Bass + Vocals: use Add outputs to generate them. Select “Extract instruments” for instruments or “Split drums, bass &amp; other instruments” for the individual stems.</p>
         </Show>
         <Show when={!hasVocals() && !props.originalReference}>
           <p class="text-xs text-muted-foreground">This stored job has no vocal listening reference. Recover its already-computed vocals from the cache without rerunning analysis.</p>
@@ -1065,12 +1096,16 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
         </Show>
         <Show when={recoveryError()}><p role="alert" class="text-sm text-destructive">{recoveryError()}</p></Show>
       </Show>
-      <MicrophoneTuner onSample={sampleVoice} />
+      <MicrophoneTuner onSample={sampleVoice} musicalKey={activeKey()} />
       <p class="pitch-voice-legend text-xs text-muted-foreground">Your voice</p>
+      <Show when={reference() === "bass" || reference() === "bass-vocals"}><p class="pitch-bass-legend text-xs text-muted-foreground">Bass notes</p></Show>
+      <Show when={track()?.contour_model} fallback={<p class="text-xs text-muted-foreground">Dominant-vocal pitch contour is unavailable in this older analysis. Use Add outputs to analyze it.</p>}>
+        <p class="pitch-vocal-contour-legend text-xs text-muted-foreground">Detected dominant-vocal pitch</p>
+      </Show>
       <Show when={analysis().word_alignment && analysis().words.length === 0}>
         <p class="text-sm text-muted-foreground">No sung words were recognized; pitch notes remain available.</p>
       </Show>
-      <Show when={notes().length > 0} fallback={<p role="status" class="text-sm text-muted-foreground">No confident voiced notes detected in this stem.</p>}>
+      <Show when={notes().length > 0 || bassNotes().length > 0 || (track()?.contour?.length ?? 0) > 0} fallback={<p role="status" class="text-sm text-muted-foreground">No confident voiced notes detected in this stem.</p>}>
         <div ref={viewport} class="pitch-viewport" tabIndex={0} role="region" aria-label="Scrollable vocal melody timeline" aria-keyshortcuts="Space"
           onScroll={onTimelineScroll}
           onPointerDown={event => { activePointer = event.pointerId; armUserScroll(); }}
@@ -1111,7 +1146,7 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
             </div>
             <div class="pitch-notes" style={{ height: `${pitchHeight()}px` }}>
               <div class="pitch-axis" style={{ height: `${pitchHeight()}px` }}>
-                <For each={rows()}>{midi => <div classList={{ "pitch-black-key": NOTE_NAMES[((midi % 12) + 12) % 12].includes("#") }} style={{ height: `${ROW_HEIGHT}px` }}>{noteName(midi)}</div>}</For>
+                <For each={rows()}>{midi => <div classList={{ "pitch-black-key": NOTE_NAMES[((midi % 12) + 12) % 12].includes("#") }} style={{ height: `${ROW_HEIGHT}px` }}>{noteName(midi, activeKey())}</div>}</For>
               </div>
               <svg class="pitch-svg" width={width()} height={pitchHeight()} style={{ left: `${AXIS_WIDTH}px` }} aria-label={`${track()?.label} detected notes`}>
                 <For each={rows()}>{(_, index) => <line x1="0" x2={width()} y1={index() * ROW_HEIGHT} y2={index() * ROW_HEIGHT} class="pitch-grid" />}</For>
@@ -1128,12 +1163,12 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
                     </g>;
                   }}</For>
                 </g>
-                <For each={notes()}>{note => {
+                <For each={[...notes(), ...bassNotes()]}>{note => {
                   const x = () => note.start_s * zoom();
                   const y = () => (rows()[0] - Math.round(note.midi)) * ROW_HEIGHT + 2;
                   const noteWidth = () => Math.max(2, (note.end_s - note.start_s) * zoom());
-                  return <g class="pitch-note" classList={{ "pitch-note-selected": note === selectedNote() || (selectedWord() !== null && note.word_indices.includes(selectedWord()!)) }} role="button" tabIndex={0}
-                    aria-label={noteDescription(note)} data-note={note.note} data-start={note.start_s} data-end={note.end_s}
+                  return <g class="pitch-note" classList={{ "pitch-note-bass": bassNotes().includes(note), "pitch-note-selected": note === selectedNote() || (selectedWord() !== null && note.word_indices.includes(selectedWord()!)) }} role="button" tabIndex={0}
+                    aria-label={`${bassNotes().includes(note) ? "Bass: " : ""}${noteDescription(note)}`} data-note={note.note} data-start={note.start_s} data-end={note.end_s}
                     aria-describedby={tooltip()?.key === note ? tooltipId : undefined}
                     onPointerEnter={event => hoverNote(event, event.currentTarget, note)} onPointerLeave={dismissTooltip}
                     onPointerMove={event => { if (event.pointerType === "mouse" || event.pointerType === "pen") hoverNote(event, event.currentTarget, note); }}
@@ -1148,6 +1183,9 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
                       textLength={Math.min(note.note.length * 7.2, Math.max(1, noteWidth() - 2))} lengthAdjust="spacingAndGlyphs">{note.note}</text>
                   </g>;
                 }}</For>
+                <VocalPitchContour samples={track()?.contour ?? []} zoom={zoom()} axisWidth={AXIS_WIDTH}
+                  start={visibleLeft() / zoom()} end={(visibleLeft() + Math.max(0, visibleWidth() - AXIS_WIDTH)) / zoom()}
+                  referenceShift={referenceShift()} yForMidi={midi => (rows()[0] - midi + 0.5) * ROW_HEIGHT} />
                 <svg x={visibleLeft()} y="0" width={Math.max(0, visibleWidth() - AXIS_WIDTH)} height={pitchHeight()} overflow="hidden" aria-hidden="true" pointer-events="none">
                   <path class="pitch-voice-trace" d={(() => {
                     traceRevision();
@@ -1164,14 +1202,14 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
                 <For each={lyricLines()}>{line =>
                   <button type="button" class="pitch-line"
                     style={{ left: `${AXIS_WIDTH + line.start_s * zoom()}px`, width: `${Math.max(4, (line.end_s - line.start_s) * zoom())}px` }}
-                    aria-label={`${line.text}, lyric line`}
+                    aria-label={`${lyrics.text(line.text)}, lyric line`}
                     aria-describedby={tooltip()?.key === line ? tooltipId : undefined}
                     onPointerEnter={event => hoverWord(event, event.currentTarget, line)} onPointerLeave={dismissTooltip}
                     onPointerMove={event => { if (event.pointerType === "mouse" || event.pointerType === "pen") hoverWord(event, event.currentTarget, line); }}
-                    onFocus={event => { hoverAnchor = undefined; showTooltip(event.currentTarget, line, line.text); }} onBlur={dismissTooltip}
+                    onFocus={event => { hoverAnchor = undefined; showTooltip(event.currentTarget, line, lyrics.text(line.text)); }} onBlur={dismissTooltip}
                     onKeyDown={event => { if (event.key === "Escape") dismissTooltip(); }}
-                    onClick={event => { setSelectedWord(null); setSelectedNote(null); seek(line.start_s); showTooltip(event.currentTarget, line, line.text); }}>
-                    {line.text}
+                    onClick={event => { setSelectedWord(null); setSelectedNote(null); seek(line.start_s); showTooltip(event.currentTarget, line, lyrics.text(line.text)); }}>
+                    {lyrics.text(line.text)}
                   </button>
                 }</For>
               </div>
@@ -1183,17 +1221,17 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
                   const firstLinked = createMemo(() => notes().find(note => note.word_indices.includes(index())));
                   return <button type="button" class="pitch-word" classList={{ "pitch-word-selected": selectedWord() === index() || (selectedNote()?.word_indices.includes(index()) ?? false), "pitch-word-unlinked": firstLinked() === undefined }}
                     style={{ left: `${AXIS_WIDTH + word.start_s * zoom()}px`, width: `${Math.max(4, (word.end_s - word.start_s) * zoom())}px` }}
-                    aria-label={`${word.origin === "asr-extra" ? "ASR-only extra: " : ""}${word.text}, approximate word timing`}
+                    aria-label={`${word.origin === "asr-extra" ? "ASR-only extra: " : ""}${lyrics.text(word.text)}, approximate word timing`}
                     aria-describedby={tooltip()?.key === word ? tooltipId : undefined}
                     onPointerEnter={event => hoverWord(event, event.currentTarget, word)} onPointerLeave={dismissTooltip}
                     onPointerMove={event => { if (event.pointerType === "mouse" || event.pointerType === "pen") hoverWord(event, event.currentTarget, word); }}
-                    onFocus={event => { hoverAnchor = undefined; showTooltip(event.currentTarget, word, word.text); }} onBlur={dismissTooltip}
+                    onFocus={event => { hoverAnchor = undefined; showTooltip(event.currentTarget, word, lyrics.text(word.text)); }} onBlur={dismissTooltip}
                     onKeyDown={event => { if (event.key === "Escape") dismissTooltip(); }}
                     onClick={event => {
                       setSelectedWord(index()); setSelectedNote(null); seek(firstLinked()?.start_s ?? word.start_s);
-                      showTooltip(event.currentTarget, word, word.text);
+                      showTooltip(event.currentTarget, word, lyrics.text(word.text));
                     }}>
-                    {word.text}
+                    {lyrics.text(word.text)}
                   </button>;
                 }}</For>
               </div>
@@ -1210,10 +1248,10 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
       </Portal>}</Show>
       <div class="pitch-selection" aria-live="polite">
         <Show when={selectedNote()} fallback={<Show when={selectedWord() === null}><span>Select a note or word for details.</span></Show>}>{note => <>
-          <strong>{note().note}</strong> · <Show when={note().cents !== null}>{note().cents! >= 0 ? "+" : ""}{note().cents} cents · </Show>{note().frequency_hz.toFixed(1)} Hz{note().confidence === null ? " nominal" : ""} · {timeLabel(note().start_s)}–{timeLabel(note().end_s)}<Show when={note().confidence !== null}> · confidence {Math.round(note().confidence! * 100)}%</Show>
-          <Show when={note().word_indices.length > 0}><span> · Approximate words: {note().word_indices.map(index => analysis().words[index].text).join(" ")}</span></Show>
+          <Show when={bassNotes().includes(note())}>Bass · </Show><strong>{note().note}</strong> · <Show when={note().cents !== null}>{note().cents! >= 0 ? "+" : ""}{note().cents} cents · </Show>{note().frequency_hz.toFixed(1)} Hz{note().confidence === null ? " nominal" : ""} · {timeLabel(note().start_s)}–{timeLabel(note().end_s)}<Show when={note().confidence !== null}> · confidence {Math.round(note().confidence! * 100)}%</Show>
+          <Show when={note().word_indices.length > 0}><span> · Approximate words: {note().word_indices.map(index => lyrics.text(analysis().words[index].text)).join(" ")}</span></Show>
         </>}</Show>
-        <Show when={selectedWord() !== null}><span>“{analysis().words[selectedWord()!].text}” · approximate full-vocal word alignment.</span></Show>
+        <Show when={selectedWord() !== null}><span>“{lyrics.text(analysis().words[selectedWord()!].text)}” · approximate full-vocal word alignment.</span></Show>
       </div>
       <footer class="pitch-footer">
         <TransportControls />
@@ -1288,7 +1326,7 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
               } else if (event.currentTarget === slots[index]) prepareReference(index);
             }} />
         }</Show>}</For>
-        <PianoKeyboard notes={notes()} rangeNotes={pianoRangeNotes()} position={position()} playing={!nativePaused()} />
+        <PianoKeyboard notes={notes()} rangeNotes={pianoRangeNotes()} position={position()} playing={!nativePaused()} musicalKey={activeKey()} />
       </footer>
     </section>
   );
@@ -1298,7 +1336,7 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
 // recovery and inspection state local to one job, not one component lifetime.
 const PitchView: Component<PitchViewProps> = (props) => (
   <For each={[`${props.job.id}:${props.job.result_revision ?? "legacy"}:${Boolean(props.originalReference)}`]}>
-    {() => <PitchTimeline job={props.job} outputs={props.outputs} originalWorkId={props.originalWorkId} originalReference={props.originalReference} />}
+    {() => <LyricDisplayProvider job={props.job}><PitchTimeline job={props.job} outputs={props.outputs} originalWorkId={props.originalWorkId} originalReference={props.originalReference} /></LyricDisplayProvider>}
   </For>
 );
 

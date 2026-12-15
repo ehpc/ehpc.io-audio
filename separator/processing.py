@@ -40,6 +40,7 @@ from separator.lyrics_reference import (
 from separator.options import SeparationOptions
 from separator.pitch import (
     PitchAnalysis,
+    PitchContourPoint,
     PitchTrack,
     assemble_pitch_prediction,
     pitch_to_json,
@@ -55,6 +56,11 @@ from separator.stems import (
     run_separation,
 )
 from separator.structure import assemble_structure
+from separator.vocal_contour import (
+    CONTOUR_MODEL,
+    CONTOUR_VERSION,
+    measure_vocal_contour,
+)
 
 
 @dataclass
@@ -429,6 +435,26 @@ def _pitch_result(data: bytes) -> PitchAnalysis:
     return value
 
 
+def _vocal_contour(
+    source: bytes, context: ProcessingContext
+) -> list[PitchContourPoint]:
+    key = cache_key(
+        CONTOUR_MODEL,
+        CONTOUR_VERSION,
+        cache_versions.binary_revision("ffmpeg"),
+        cache_versions.package_revision("numpy"),
+        digest(source),
+    )
+    root = context.root / "vocal-contour"
+    data = cached_bytes(root, key, lambda: _json(measure_vocal_contour(source)))
+    points = [PitchContourPoint(**item) for item in json.loads(data)]
+    if context.on_committed is not None:
+        path = root / f"{key}.bin"
+        sync_file(path)
+        context.on_committed(key, path)
+    return points
+
+
 def transcribe_source(
     source: bytes,
     context: ProcessingContext,
@@ -663,8 +689,35 @@ def run_processing(
                 digest(source),
                 _pitch_result,
             )
-            tracks.append(PitchTrack(label, analysis.tracks[0].notes))
+            tracks.append(
+                PitchTrack(
+                    label,
+                    analysis.tracks[0].notes,
+                    contour=_vocal_contour(source, context),
+                    contour_model=CONTOUR_MODEL,
+                )
+            )
             duration = max(duration, analysis.source_duration_s)
+        if options.detect_pitch:
+            source = stems["bass"].data
+            parameters: dict[str, JSONValue] = {"instrument": "bass"}
+            analysis = context.stage(
+                "pitch",
+                source,
+                "bass.mp3",
+                parameters,
+                [digest(source), parameters],
+                _pitch_result,
+            )
+            bass_notes = analysis.tracks[0].notes
+            # Codec tail padding in a parallel stem must not extend the vocal clock.
+            if any(note.end_s > duration for note in bass_notes):
+                bass_notes = [
+                    note if note.end_s <= duration else replace(note, end_s=duration)
+                    for note in bass_notes
+                    if note.start_s < duration
+                ]
+            tracks.append(PitchTrack("bass", bass_notes))
         pitch_json = pitch_to_json(
             transform_analysis(
                 PitchAnalysis(duration, duration, tracks),

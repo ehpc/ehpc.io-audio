@@ -410,7 +410,8 @@
       "qwen-asr/huggingface/hub/models--Qwen--Qwen3-ASR-1.7B/snapshots/7278e1e70fe206f11671096ffdd38061171dd6e5/model.safetensors.index.json",
       "qwen-asr/huggingface/hub/models--Qwen--Qwen3-ASR-1.7B/snapshots/7278e1e70fe206f11671096ffdd38061171dd6e5/preprocessor_config.json",
       "qwen-asr/huggingface/hub/models--Qwen--Qwen3-ASR-1.7B/snapshots/7278e1e70fe206f11671096ffdd38061171dd6e5/tokenizer_config.json",
-      "qwen-asr/huggingface/hub/models--Qwen--Qwen3-ASR-1.7B/snapshots/7278e1e70fe206f11671096ffdd38061171dd6e5/vocab.json"
+      "qwen-asr/huggingface/hub/models--Qwen--Qwen3-ASR-1.7B/snapshots/7278e1e70fe206f11671096ffdd38061171dd6e5/vocab.json",
+      "qwen-asr/torch/checkpoints/model.pt"
     ],
     "separation": [],
     "structure": [
@@ -472,7 +473,7 @@
   "versions": {
     "ALIGNMENT": "torchaudio-MMS_FA-qwen-reference-ctc-canonical-positions-v1",
     "ALIGNMENT_MODEL": "torchaudio/MMS_FA",
-    "ASR": "qwen3-asr-bf16-window25-batch2-tokens512-v1",
+    "ASR": "qwen3-asr-bf16-window25-batch2-tokens512-korean-ctc-consistency-v2",
     "ASR_SAMPLE_RATE": 16000,
     "PITCH": "muscriptor-2d8f3289cd65b743fb2aee9ce78131214a744ca4-large-8809fdfbed2affa7ade94a7059e746e3880720e7-native-audio-no-prelude-v3",
     "QWEN_MODEL": "Qwen/Qwen3-ASR-1.7B",

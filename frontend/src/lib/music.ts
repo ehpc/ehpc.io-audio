@@ -16,7 +16,7 @@ export interface KeyScale {
 }
 
 function parseKey(key: string | null): ParsedKey | null {
-  const match = key?.match(/^([A-G])([b#]?) (major|minor)(?: \([+-][\d.]+ cents\))?$/);
+  const match = key?.replaceAll("♭", "b").replaceAll("♯", "#").match(/^([A-G])([b#]?) (major|minor)(?: \([+-][\d.]+ cents\))?$/);
   if (!match) return null;
   const letter = LETTERS.indexOf(match[1]);
   const accidental = match[2] === "#" ? 1 : match[2] === "b" ? -1 : 0;
@@ -43,21 +43,28 @@ interface PitchParts {
   cents: string | null;
 }
 
-function pitchParts(pitch: number): PitchParts {
-  const [coefficient, exponent = "0"] = Math.abs(pitch).toString().split("e");
-  const [whole, fraction = ""] = coefficient.split(".");
-  const scale = fraction.length - Number(exponent);
-  let numerator = BigInt(whole + fraction);
-  if (scale <= 0) {
-    return { semitones: BigInt(Math.sign(pitch)) * numerator * 10n ** BigInt(-scale), cents: null };
-  }
+function pitchParts(pitch: number, priorCents: string | undefined): PitchParts {
+  const decimal = (text: string): [bigint, number] => {
+    const [coefficient, exponent = "0"] = text.split("e");
+    const negative = coefficient.startsWith("-");
+    const [whole, fraction = ""] = coefficient.replace(/^[+-]/, "").split(".");
+    const scale = fraction.length - Number(exponent);
+    let value = BigInt(whole + fraction) * (negative ? -1n : 1n);
+    if (scale < 0) value *= 10n ** BigInt(-scale);
+    return [value, Math.max(0, scale)];
+  };
+  const [value, valueScale] = decimal(pitch.toString());
+  const [prior, priorScale] = decimal(priorCents ?? "0");
+  const scale = Math.max(valueScale, priorScale + 2);
+  const signed = value * 10n ** BigInt(scale - valueScale) + prior * 10n ** BigInt(scale - priorScale - 2);
+  const sign = signed < 0n ? -1n : 1n;
+  const numerator = signed * sign;
+  if (scale === 0) return { semitones: signed, cents: null };
   const denominator = 10n ** BigInt(scale);
   let semitones = numerator / denominator;
   if ((numerator % denominator) * 2n >= denominator) semitones += 1n;
-  const sign = BigInt(Math.sign(pitch));
-  numerator *= sign;
   semitones *= sign;
-  const residual = (numerator - semitones * denominator) * 100n;
+  const residual = (signed - semitones * denominator) * 100n;
   if (residual === 0n) return { semitones, cents: null };
   const digits = (residual < 0n ? -residual : residual).toString().padStart(scale + 1, "0");
   const cents = `${digits.slice(0, -scale)}.${digits.slice(-scale)}`.replace(/\.?0+$/, "");
@@ -68,9 +75,12 @@ export function transposeKey(original: string | null, pitch: number): string | n
   const key = parseKey(original);
   if (!key || !Number.isFinite(pitch)) return null;
   // Exact decimal arithmetic matches the backend's ROUND_HALF_UP and cents.
-  const { semitones, cents } = pitchParts(pitch);
+  const priorCents = original?.match(/\(([+-][\d.]+) cents\)$/)?.[1];
+  const { semitones, cents } = pitchParts(pitch, priorCents);
   const noteIndex = Number(((BigInt(key.pitch) + semitones) % 12n + 12n) % 12n);
-  let output = `${NOTES[noteIndex]} ${key.minor ? "minor" : "major"}`;
+  const minorNotes = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "G#", "A", "Bb", "B"];
+  const tonic = semitones % 12n === 0n ? original!.replaceAll("♭", "b").replaceAll("♯", "#").split(" ")[0] : (key.minor ? minorNotes : NOTES)[noteIndex];
+  let output = `${tonic} ${key.minor ? "minor" : "major"}`;
   if (cents !== null) output += ` (${cents} cents)`;
   return output;
 }

@@ -285,3 +285,26 @@ def test_lyrics_only_shares_one_raw_vocal_pass_and_no_audio_outputs(graph) -> No
     assert options.result_labels == []
     assert [call.stem.model for call in calls] == [stems.VOCALS_STEM.model]
     assert mixes == []
+
+
+def test_karaoke_bass_mix_uses_same_cleaned_vocals_as_drums(graph):
+    run, calls, mixes = graph
+    options = SeparationOptions(
+        detect_pitch=True, decrowd=True, decrowd_vocals=True, dereverb=True
+    )
+    result = run(options)
+    assert list(result) == [
+        "vocals-decrowded",
+        "vocals-decrowded-dry",
+        "instruments-decrowded",
+        "drums-vocals",
+        "bass-vocals",
+        "vocals",
+        "bass",
+    ]
+    assert [[path.name for path in mix.inputs] for mix in mixes] == [
+        ["drums.mp3", "vocals-decrowded-dry.mp3"],
+        ["bass.mp3", "vocals-decrowded-dry.mp3"],
+    ]
+    drum_run = next(call for call in calls if call.stem == stems.DRUM_STEMS)
+    assert drum_run.source.name == "instruments-decrowded.mp3"

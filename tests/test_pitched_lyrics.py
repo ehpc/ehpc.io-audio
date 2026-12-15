@@ -32,10 +32,34 @@ from separator.pitched_lyrics import (
     display_width,
     pitched_lyrics_document,
     pitched_lyrics_text,
+    pitched_lyrics_tracks,
 )
 from separator.pitched_lyrics_odt import pitched_lyrics_odt
 from separator.processing import ProcessingResult
 from tests.pitched_lyrics_odt_fixture import odf_text
+
+
+def test_key_spelling_in_pitched_exports_excludes_bass():
+    words = [TranscriptWord(1, 2, "sing")]
+    transcript = Transcript(segments=[TranscriptSegment(1, 2, "sing")], words=words)
+    source = PitchAnalysis(
+        3,
+        3,
+        [
+            PitchTrack("vocals", [PitchNote(1, 2, 61, 277, 0.9)]),
+            PitchTrack("bass", [PitchNote(1, 2, 49, 138, 0.9)]),
+        ],
+    )
+    analysis = transform_analysis(source, 0, 100, words)
+    tracks = pitched_lyrics_tracks(transcript, analysis, output_key="Bb minor")
+    assert [track.label for track in tracks] == ["vocals"]
+    assert "Db4" in tracks[0].text and "C#4" not in tracks[0].text
+    document = pitched_lyrics_document(
+        transcript, analysis, analysis.tracks[0], output_key="Bb minor"
+    )
+    with zipfile.ZipFile(io.BytesIO(pitched_lyrics_odt(document))) as archive:
+        content = ElementTree.fromstring(archive.read("content.xml"))
+    assert "Db4" in odf_text(content)
 
 
 def singing() -> tuple[Transcript, PitchAnalysis]:

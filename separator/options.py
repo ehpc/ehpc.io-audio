@@ -97,15 +97,17 @@ class SeparationOptions:
             raise ValueError("tempo_percent must be finite and positive")
 
     def display_name(self, label: str) -> str:
-        if label == "drums-vocals":
-            return "Drums + Vocals"
+        if label in {"drums-vocals", "bass-vocals"}:
+            return {"drums-vocals": "Drums + Vocals", "bass-vocals": "Bass + Vocals"}[
+                label
+            ]
         return next((mix.name for mix in self.mixes if mix.id == label), label)
 
     @property
     def mix_components(self) -> set[str]:
         components = {component for mix in self.mixes for component in mix.components}
         if self.detect_pitch:
-            components.update(("drums", "vocals"))
+            components.update(("drums", "bass", "vocals"))
         return components
 
     def component_label(self, component: str) -> str:
@@ -158,7 +160,7 @@ class SeparationOptions:
         if self.drums:
             labels.extend(("drums", "bass", "other-instruments"))
         if self.detect_pitch:
-            labels.append("drums-vocals")
+            labels.extend(("drums-vocals", "bass-vocals"))
         labels.extend(mix.id for mix in self.mixes)
         if self.dereverb and not labels:
             labels.append("vocals-dry")

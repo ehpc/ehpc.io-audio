@@ -7,6 +7,13 @@ import PianoKeyboard from "./PianoKeyboard";
 const note: PitchNoteDTO = { start_s: 1, end_s: 2, midi: 61.25, frequency_hz: 281, note: "C#4", cents: 25, confidence: 0.9, word_indices: [] };
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
+it("spells black piano keys in the key without changing their physical identity", () => {
+  render(() => <PianoKeyboard notes={[note]} rangeNotes={[note]} position={1} playing={true} musicalKey="Bb minor" />);
+  const key = screen.getByRole("button", { name: "Piano Db4" });
+  expect(key).toHaveClass("piano-key-black");
+  expect(key).toHaveAttribute("aria-pressed", "true");
+});
+
 it("highlights rounded detected notes only while playing and within the half-open interval", () => {
   const [position, setPosition] = createSignal(1);
   const [playing, setPlaying] = createSignal(false);

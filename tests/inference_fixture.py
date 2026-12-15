@@ -20,6 +20,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, cast
 
+import numpy as np
+
 from separator import cache_versions
 from separator.inference import OPERATIONS, InferenceRequest
 from separator.lyrics import RecognitionChunk, Transcript, TranscriptWord
@@ -42,6 +44,7 @@ from separator.stems import (
     LEAD_BACKING_STEMS,
     VOCALS_STEM,
 )
+from separator.vocal_contour import measure_vocal_contour_array
 
 
 @dataclass(frozen=True)
@@ -303,6 +306,29 @@ def cpu_inference(request: InferenceRequest, key: str, *, root: Path) -> bytes:
             }
         )
     if request.operation == "pitch":
+        if parameters == {"instrument": "bass"}:
+            frames = measure_vocal_contour_array(np.frombuffer(pcm, dtype="<f4"), 16000)
+            voiced = [
+                frame["frequency_hz"]
+                for frame in frames
+                if frame["frequency_hz"] is not None
+            ]
+            notes = (
+                []
+                if not voiced
+                else [
+                    {
+                        "start_s": 0.0,
+                        "end_s": duration,
+                        "midi": round(
+                            69 + 12 * math.log2(float(np.median(voiced)) / 440)
+                        ),
+                    }
+                ]
+            )
+            return _json({"duration_s": duration, "notes": notes})
+        if parameters:
+            raise ValueError("Unsupported fixture pitch parameters")
         captured = configuration["pitch"]
         if captured is None:
             notes = [{"start_s": 0.0, "end_s": duration, "midi": 57}]

@@ -26,6 +26,7 @@ from backend import (
 from backend.models import ResultManifestEntry
 from backend.routes import jobs
 from separator import cache_versions
+from separator.artifact_cache import cache_key
 from separator.options import MixSpec, SeparationOptions
 from separator.pitch import pitch_from_json
 from separator.producer_manifest import load_manifest, save_manifest
@@ -374,6 +375,36 @@ def test_cleanup_and_mix_identities_have_distinct_readable_names():
     ) != coverage.output_display_name("mix-one", second)
 
 
+def test_karaoke_coverage_requires_bass_mix_and_bass_pitch(monkeypatch, tmp_path):
+    root = tmp_path / "producer"
+    manifest = fixture_manifest(root)
+    monkeypatch.setattr(config, "PRODUCER_MANIFEST", root / "fixture-manifest.json")
+    options = SeparationOptions(detect_pitch=True)
+    signatures = coverage.signatures(options)
+    assert "audio:mix:bass,vocals" in signatures
+    vocal_models = coverage._stem_models("vocals", options)
+    legacy_pitch = cache_key(
+        [
+            manifest.operation_identity("separation", model)
+            for model in sorted(vocal_models)
+        ],
+        manifest.operation_identity("pitch"),
+        ["vocals"],
+        0.0,
+        100.0,
+    )
+    assert signatures["pitch"] != legacy_pitch
+    clean = SeparationOptions(
+        detect_pitch=True, decrowd=True, decrowd_vocals=True, dereverb=True
+    )
+    assert (
+        coverage.output_identity("bass-vocals", clean)
+        == "mix:bass:decrowded,vocals-decrowded-dry"
+    )
+    assert "crowd removed" in coverage.output_display_name("bass-vocals", clean)
+    assert "reverb removed" in coverage.output_display_name("bass-vocals", clean)
+
+
 @pytest.mark.skipif(
     not shutil.which("ffmpeg") or not shutil.which("ffprobe"),
     reason="synthetic CPU inference requires FFmpeg",
@@ -438,7 +469,11 @@ def test_adding_lyrics_enriches_existing_karaoke_without_repeating_pitch(
     job = _wait_for_terminal(worker_client, added["work_id"], timeout_s=30)
     assert job["status"] == "done"
     assert job["transcript"] is not None and job["pitch"] is not None
-    assert len([request for request in spawned if request.operation == "pitch"]) == 1
+    assert sorted(
+        str(request.parameters.get("instrument", "voice"))
+        for request in spawned
+        if request.operation == "pitch"
+    ) == ["bass", "voice"]
     variants = worker_client.get(f"/api/songs/{first['song_id']}").json()["variants"]
     assert variants[0]["karaoke_work_id"] == added["work_id"]
     assert variants[0]["pitched_lyrics_work_id"] == added["work_id"]
@@ -494,7 +529,9 @@ def test_pitch_producer_change_regenerates_only_pitch_for_same_song(
         _wait_for_terminal(worker_client, retry["work_id"], timeout_s=30)["status"]
         == "done"
     )
-    assert [request.operation for request in spawned[previous_count:]] == ["pitch"]
+    assert [
+        (request.operation, request.parameters) for request in spawned[previous_count:]
+    ] == [("pitch", {}), ("pitch", {"instrument": "bass"})]
     assert (
         worker_client.get(f"/api/jobs/{first['work_id']}/pitch").json()
         == original.json()
@@ -669,4 +706,8 @@ def test_late_alias_merge_enriches_pitch_after_other_work_publishes(
     assert (
         len([request for request in spawned if request.operation == "recognition"]) == 1
     )
-    assert len([request for request in spawned if request.operation == "pitch"]) == 1
+    assert sorted(
+        str(request.parameters.get("instrument", "voice"))
+        for request in spawned
+        if request.operation == "pitch"
+    ) == ["bass", "voice"]

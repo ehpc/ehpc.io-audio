@@ -225,6 +225,7 @@ def run_separation(
     mixes = [(mix.id, mix.components) for mix in options.mixes]
     if options.detect_pitch:
         mixes.insert(0, ("drums-vocals", ("drums", "vocals")))
+        mixes.insert(1, ("bass-vocals", ("bass", "vocals")))
     for label, parts in mixes:
         output = tmp_dir / f"{label}.mp3"
         start = time.monotonic()
@@ -248,4 +249,6 @@ def run_separation(
     if (options.needs_lyrics or options.detect_pitch) and "vocals" not in requested:
         requested.append("vocals")
     requested.extend(label for label in options.pitch_labels if label not in requested)
+    if options.detect_pitch and "bass" not in requested:
+        requested.append("bass")
     return {label: results[label] for label in requested}

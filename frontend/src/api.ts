@@ -170,9 +170,17 @@ export interface PitchNoteDTO {
   word_indices: number[];
 }
 
+export interface PitchContourPointDTO {
+  time_s: number;
+  frequency_hz: number | null;
+  confidence: number;
+}
+
 export interface PitchTrackDTO {
   label: string;
   notes: PitchNoteDTO[];
+  contour?: PitchContourPointDTO[];
+  contour_model?: string | null;
 }
 
 export interface PitchAnalysisDTO {
@@ -228,6 +236,13 @@ export interface RecognitionChunkDTO {
   ownership_end_s: number;
   text: string;
   language: string;
+  raw_text?: string | null;
+  raw_language?: string | null;
+  language_policy?: string | null;
+  alternative_text?: string | null;
+  alternative_language?: string | null;
+  raw_score?: number | null;
+  alternative_score?: number | null;
 }
 
 export interface UntimedRecognitionDTO {
@@ -306,6 +321,31 @@ export interface JobDTO {
   error_message: string | null;
   created_at: number;
   has_original: boolean;
+}
+
+export type RomanizationMode = "romaji" | "pinyin" | "revised";
+export type LyricViewMode = RomanizationMode | "english";
+export interface LyricViewRow {
+  source: string;
+  prefix: string;
+  key: string | null;
+  text: string;
+}
+export interface LyricViewResult {
+  work_id: number;
+  revision: string | null;
+  mode: LyricViewMode;
+  model: string;
+  language: string | null;
+  values: Record<string, string>;
+  rows: LyricViewRow[];
+  pitched_lyrics: PitchedLyricsTrackDTO[];
+}
+export interface LyricViewStatus {
+  request_id: string;
+  status: "pending" | "done" | "failed";
+  result: LyricViewResult | null;
+  error: string | null;
 }
 
 export type BooleanOptionKey = {
@@ -489,6 +529,26 @@ async function authRequest<T>(path: string, init: RequestInit = {}, isPublic = f
 
 function jsonRequest(method: string, body: object): RequestInit {
   return { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+}
+
+export async function prepareLyricView(id: number, revision: string | null, mode: LyricViewMode, signal: AbortSignal): Promise<LyricViewResult> {
+  let state = await authRequest<LyricViewStatus>(`/jobs/${id}/lyric-view`, {
+    ...jsonRequest("POST", { revision, mode }), signal,
+  });
+  while (state.status === "pending") {
+    await new Promise<void>((resolve, reject) => {
+      const abort = () => { clearTimeout(timer); reject(signal.reason ?? new DOMException("Aborted", "AbortError")); };
+      const timer = setTimeout(() => { signal.removeEventListener("abort", abort); resolve(); }, 750);
+      signal.addEventListener("abort", abort, { once: true });
+      if (signal.aborted) abort();
+    });
+    state = await authRequest<LyricViewStatus>(`/jobs/${id}/lyric-view/${state.request_id}`, { signal, cache: "no-store" });
+  }
+  if (state.status === "failed" || !state.result) throw new Error(state.error ?? "Lyric conversion failed.");
+  if (state.result.work_id !== id || state.result.revision !== revision || state.result.mode !== mode) {
+    throw new Error("Song changed. Reopen its lyrics.");
+  }
+  return state.result;
 }
 
 export type LearningHint = "full" | "partial" | "first" | "hidden";

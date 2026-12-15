@@ -5,6 +5,7 @@ import sys
 import pytest
 
 from separator import modal_app
+from separator.inference import PRODUCTION_APP_NAME
 
 _REJECTED_DEPLOYMENT_PROBE = """
 import socket
@@ -68,6 +69,7 @@ def assert_deployment_rejected(
                 "audio-separator-v2",
                 "audio-inference-v3",
                 "audio-inference-v4",
+                PRODUCTION_APP_NAME,
                 " audio-inference-v3 ",
                 " audio-separator-v2 ",
                 " audio-separator-dev-owned ",
@@ -84,6 +86,7 @@ def assert_deployment_rejected(
                 "audio-separator-v2",
                 "audio-inference-v3",
                 "audio-inference-v4",
+                PRODUCTION_APP_NAME,
                 "audio-separator-ci-other",
                 "",
             )

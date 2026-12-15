@@ -3,8 +3,10 @@
 import re
 import textwrap
 import unicodedata
+from collections.abc import Callable
 from dataclasses import dataclass
 from itertools import groupby
+from math import floor
 
 from separator.lyric_pitch import LyricPitchLine, lyric_pitch_lines
 from separator.lyrics import (
@@ -15,7 +17,7 @@ from separator.lyrics import (
     transcript_export_text,
 )
 from separator.lyrics_reference import tokens
-from separator.pitch import PitchAnalysis, PitchTrack
+from separator.pitch import PitchAnalysis, PitchTrack, note_name
 
 
 @dataclass(frozen=True)
@@ -93,10 +95,16 @@ def _printable(text: str) -> str:
     return "".join(" " if unicodedata.category(c) == "Cc" else c for c in text)
 
 
-def _pitch_sequence(track: PitchTrack, note_indices: list[int]) -> str:
+def _pitch_sequence(
+    track: PitchTrack, note_indices: list[int], musical_key: str | None
+) -> str:
     """Render chronological note names, collapsing consecutive equal labels only."""
     return " ".join(
-        name for name, _ in groupby(track.notes[index].note for index in note_indices)
+        name
+        for name, _ in groupby(
+            note_name(floor(track.notes[index].midi + 0.5), musical_key)
+            for index in note_indices
+        )
     )
 
 
@@ -108,7 +116,13 @@ def pitched_lyrics_document(
     title: str | None = None,
     output_key: str | None = None,
     associations: list[LyricPitchLine] | None = None,
+    display_text: Callable[[str, str], str] | None = None,
 ) -> list[PitchedLyricsBlock]:
+    """Lay out original note associations, optionally converting each lyric cell.
+
+    ``display_text(cell, original_line)`` runs before padding and wrapping, after
+    associations have been resolved against the original text.
+    """
     rate = analysis.tempo_percent / 100
     rendered: list[list[PitchedLyricsBlock]] = []
     if associations is None:
@@ -143,11 +157,13 @@ def pitched_lyrics_document(
                     estimated.add(cell_index)
         pitches = [
             ("~" if index in estimated else "")
-            + _pitch_sequence(track, sorted(cell_notes[index]))
+            + _pitch_sequence(track, sorted(cell_notes[index]), output_key)
             if cell_notes.get(index)
             else "?"
             for index in range(len(cells))
         ]
+        if display_text is not None:
+            cells = [_printable(display_text(cell, line.text)) for cell in cells]
         residual = (
             association.tracks[track_index].note_indices
             if association is not None and track_index is not None
@@ -167,7 +183,7 @@ def pitched_lyrics_document(
         )
         rows = []
         if residual:
-            labels = _pitch_sequence(track, residual)
+            labels = _pitch_sequence(track, residual, output_key)
             rows = textwrap.wrap(
                 labels,
                 width=LINE_COLUMNS,
@@ -226,6 +242,7 @@ def pitched_lyrics_text(
     title: str | None = None,
     output_key: str | None = None,
     associations: list[LyricPitchLine] | None = None,
+    display_text: Callable[[str, str], str] | None = None,
 ) -> str:
     return "".join(
         f"{block.pitch}\n{block.text}\n\n"
@@ -238,6 +255,7 @@ def pitched_lyrics_text(
             title=title,
             output_key=output_key,
             associations=associations,
+            display_text=display_text,
         )
     )
 
@@ -249,11 +267,14 @@ def pitched_lyrics_tracks(
     title: str | None = None,
     output_key: str | None = None,
     associations: list[LyricPitchLine] | None = None,
+    display_text: Callable[[str, str], str] | None = None,
 ) -> list[PitchedLyricsTrack]:
     if associations is None:
         associations = lyric_pitch_lines(transcript, analysis)
     tracks = []
     for track in analysis.tracks:
+        if track.label == "bass":
+            continue
         text = pitched_lyrics_text(
             transcript,
             analysis,
@@ -261,6 +282,7 @@ def pitched_lyrics_tracks(
             title=title,
             output_key=output_key,
             associations=associations,
+            display_text=display_text,
         )
         # Font-fallback correction uses the very same Unicode width authority
         # as text padding, rather than introducing browser-side Unicode tables.

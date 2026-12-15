@@ -7,6 +7,7 @@ import { test } from './auth-fixture';
 import { resultUrl, type AdminCache, type JobDTO, type PitchAnalysisDTO, type SongDetail } from '../src/api';
 import { songArtwork, songVersions } from './song-fixtures';
 import { cleanupSongRegenerationFixture, seedCachedSongs, seedSongRegenerationFixture, type SongRegenerationFixture } from './cache-fixture';
+import { lyricCases, lyricFixture, lyricFixtureResult } from './lyric-fixtures';
 
 const mobile = { width: 390, height: 844 };
 const desktop = { width: 1440, height: 1000 };
@@ -628,6 +629,9 @@ with cache_catalog.capture() as recorder:
  manifest=_persist_results(job,{label:StemResult(source,0) for label in value.get('playback_labels',['song'])})
 db.mark_done(job.id,manifest,transcript_from_json(json.dumps(value['transcript'])),
     pitch_to_json(pitch_from_json(json.dumps(value['pitch']))))
+if 'original_key' in value:
+ with db._session() as conn:
+  conn.execute("UPDATE jobs SET original_key=? WHERE id=?",(value['original_key'],job.id))
 `;
 
 for (const viewport of [mobile, desktop]) {
@@ -1438,4 +1442,75 @@ for (const viewport of [mobile, desktop]) {
     await compare(activity, info, `admin-cache-regeneration-progress-${viewport.width}.png`);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
+}
+
+for (const viewport of [mobile, desktop]) {
+  for (const language of lyricCases) {
+    test(`multilingual lyric modes ${language.language} ${viewport.width}`, async ({ page }, info) => {
+      await page.setViewportSize(viewport);
+      const source = await readFile(resolve(process.env.E2E_REPO_ROOT!, 'tests/fixtures/auld-lang-syne-full.ogg'));
+      const response = await page.request.post('/api/jobs', { headers: { Origin: process.env.E2E_BASE_URL! }, multipart: {
+        file: { name: `lyric-display-${language.language}.ogg`, mimeType: 'audio/ogg', buffer: Buffer.concat([source, randomBytes(16)]) },
+        detect_pitch: 'true', extract_lyrics: 'true', extract_pitched_lyrics: 'true', pitch_semitones: '0', tempo_percent: '125',
+      } });
+      expect(response.ok()).toBe(true);
+      const accepted = await response.json() as { work_id: number; song_id: number };
+      try {
+        const job = lyricFixture(await (await page.request.get(`/api/jobs/${accepted.work_id}`)).json() as JobDTO, language);
+        execFileSync('uv', ['run', 'python', '-c', publishTimeline, String(job.id)], {
+          cwd: process.env.E2E_REPO_ROOT!, env: { ...process.env, DATA_DIR: process.env.E2E_DATA_DIR! },
+          input: JSON.stringify({ transcript: job.transcript, pitch: job.pitch, original_key: job.original_key,
+            playback_labels: ['song', 'vocals', 'bass', 'bass-vocals'] }),
+        });
+        await page.route(`**/api/jobs/${job.id}/lyric-view`, async route => {
+          const { mode } = route.request().postDataJSON() as { mode: typeof language.mode | 'english' };
+          return route.fulfill({ json: { request_id: mode, status: 'done', result: lyricFixtureResult(job, language, mode), error: null } });
+        });
+        await page.goto('/');
+        const view = page.getByRole('region', { name: 'Karaoke with pitches', exact: true });
+        await expect(view).toBeVisible();
+        await view.getByRole('button', { name: 'Just vocals', exact: true }).click();
+        await expect(view.getByRole('button', { name: 'Just vocals', exact: true })).toHaveAttribute('aria-pressed', 'true');
+        const player = view.locator('audio[controls]');
+        await player.evaluate((audio: HTMLAudioElement) => { audio.preload = 'auto'; audio.load(); });
+        await expect.poll(() => player.evaluate((audio: HTMLAudioElement) => audio.readyState >= 2 && audio.seekable.length > 0)).toBe(true);
+        await player.evaluate(async (audio: HTMLAudioElement) => {
+          const sought = new Promise<void>(resolve => audio.addEventListener('seeked', () => resolve(), { once: true }));
+          audio.currentTime = 4.5; await sought;
+        });
+        await view.getByRole('button', { name: language.label, exact: true }).click();
+        await view.getByRole('button', { name: 'English', exact: true }).click();
+        await expect(view.locator('.timeline-karaoke-english')).toHaveText(language.english);
+        await view.locator('.timeline-karaoke').scrollIntoViewIfNeeded();
+        await expect(view.locator('.timeline-karaoke-english')).toBeInViewport();
+        await expect(view.locator('.pitch-vocal-contour')).toHaveAttribute('d', /M.+L/);
+        await compare(view, info, `lyrics-${language.language}-${viewport.width}.png`, [player]);
+        if (language.language === 'ko') {
+          await view.getByRole('button', { name: /^Bass \+ Vocals/ }).click();
+          await expect(view.locator('.pitch-note-bass')).toHaveCount(1);
+          await compare(view, info, `bass-pitches-${viewport.width}.png`, [player]);
+        }
+        await view.getByRole('button', { name: 'Open karaoke fullscreen' }).click();
+        const fullscreen = page.getByRole('dialog', { name: 'Karaoke fullscreen' });
+        await expect(fullscreen.locator('.timeline-karaoke-english')).toHaveText(language.english);
+        await compare(fullscreen, info, `lyrics-fullscreen-${language.language}-${viewport.width}.png`);
+        await page.keyboard.press('Escape');
+        if (language.language === 'ja') {
+          const pitched = page.getByRole('region', { name: 'Lyrics with pitches', exact: true });
+          await pitched.getByRole('button', { name: language.label, exact: true }).click();
+          await pitched.getByRole('button', { name: 'English', exact: true }).click();
+          await expect(pitched.getByRole('region', { name: 'Line-by-line English' })).toContainText(language.english);
+          await compare(pitched, info, `pitched-romaji-${viewport.width}.png`);
+        }
+      } finally {
+        await page.goto('about:blank');
+        // Aborted native range readers unwind asynchronously on the server.
+        await expect.poll(async () => {
+          const deleted = await page.request.delete(`/api/songs/${accepted.song_id}`, { headers: { Origin: process.env.E2E_BASE_URL! } });
+          expect([204, 409]).toContain(deleted.status());
+          return deleted.status();
+        }).toBe(204);
+      }
+    });
+  }
 }
