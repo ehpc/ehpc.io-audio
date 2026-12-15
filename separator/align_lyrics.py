@@ -74,9 +74,7 @@ class VocalAligner:
             romanized = self._romanized(text)
             if not romanized or any(not word for word in romanized):
                 return TokenSupport(0, 0, 0, 0)
-            spans = self.aligner(
-                emission, self.tokenizer(["*", *romanized, "*"])
-            )[1:-1]
+            spans = self.aligner(emission, self.tokenizer(["*", *romanized, "*"]))[1:-1]
             frames = supported = total = latin_frames = 0
             for original, word in zip(originals, spans, strict=True):
                 for unit in word:

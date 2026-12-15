@@ -154,9 +154,8 @@ def _choose_korean_hypotheses(
                 and alt_frames * frame_s >= 0.3
                 and (alternative_score - raw_score) * emission.shape[0] >= 10
             )
-            accept = (
-                (not raw_hangul or raw_support.supported_latin_frames == 0)
-                and (support_win or comparable_win)
+            accept = (not raw_hangul or raw_support.supported_latin_frames == 0) and (
+                support_win or comparable_win
             )
         selected[index] = replace(
             chunk,
