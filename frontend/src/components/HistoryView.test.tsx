@@ -190,11 +190,16 @@ describe("HistoryView results", () => {
 
   it("loads empty transcript details from the physical lyrics work after opening a song", async () => {
     const song = urlJob({ availability: { audio: true, karaoke: false, lyrics: true, pitched_lyrics: false } });
-    const lyricsWork = { id: 207, result_revision: "lyrics-r1", transcript: {
-      status: "empty", language: null, timestamp_reference: "original", segments: [],
-      sections: [{ start_s: 0, end_s: 2, label: "chorus" }], structure_model: "SongFormer",
-      presentation_lines: [], timestamped_text: "[00:00]\n[Chorus]\n",
-    } } as JobDTO;
+    const lyricsWork = { id: 207, result_revision: "lyrics-r1",
+      options: { extract_vocals: false, extract_instruments: false, extract_lyrics: true, detect_pitch: false,
+        extract_pitched_lyrics: false, mixes: [], decrowd: false, decrowd_vocals: false, dereverb: false,
+        genders: false, lead_backing: false, drums: false, pitch_semitones: 0, tempo_percent: 100 },
+      transcript: {
+        status: "empty", language: null, timestamp_reference: "original", segments: [],
+        sections: [{ start_s: 0, end_s: 2, label: "chorus" }], structure_model: "SongFormer",
+        presentation_lines: [], timestamped_text: "[00:00]\n[Chorus]\n",
+      },
+    } as JobDTO;
     vi.mocked(getJob).mockResolvedValueOnce(lyricsWork);
     const [selected, setSelected] = createSignal<SongSummary | null>(null);
     render(() => <>

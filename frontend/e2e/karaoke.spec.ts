@@ -20,8 +20,8 @@ interface PresetTransition {
 // decodes/plays real public-domain audio and drives the production media clock.
 const longLine = 'A lighthouse watches over quiet boats while silver clouds drift above the harbor and patient travelers follow the winding shoreline past sleeping gardens and distant windows until the morning carries every tired sailor safely homeward';
 const rapidWords = ['Bright', 'small', 'sparks', 'rise', 'then', 'fall', 'soft', 'rain'];
-const leadPitches = ['C#4', 'D4', 'D#4', 'E4', 'F4', 'F#4', 'G4', 'G#4', 'A4', 'A#4', 'B4', 'C5',
-  'C#5', 'D5', 'D#5', 'E5', 'F5', 'F#5', 'G5', 'G#5', 'A5', 'A#5', 'B5', 'C6'];
+const leadPitches = ['C#4', 'D4', 'D#4', 'E4', 'E#4', 'F#4', 'G4', 'G#4', 'A4', 'A#4', 'B4', 'B#4',
+  'C#5', 'D5', 'D#5', 'E5', 'E#5', 'F#5', 'G5', 'G#5', 'A5', 'A#5', 'B5', 'B#5'];
 let original: Buffer;
 let transformed: Buffer;
 let transformedPlayback: Buffer;
@@ -111,8 +111,9 @@ function karaokeJob(): JobDTO {
           midi: 61 + index, frequency_hz: 440 * 2 ** ((61 + index - 69) / 12), confidence: 0.8, note, cents: 0, word_indices: [0] })),
           ...['F#4', 'G#4', 'A#4'].map((note, index) => ({ start_s: 9.5 + index * 0.2, end_s: 9.5 + (index + 1) * 0.2 - 0.000001,
             midi: 66 + index * 2, frequency_hz: 440, confidence: 0.8, note, cents: 0, word_indices: [1] })),
-          ...['C#5', 'D#5', 'F#5'].map((note, index) => ({ start_s: 11 + index * 0.2, end_s: 11 + (index + 1) * 0.2 - 0.000001,
-            midi: 73 + index * 2, frequency_hz: 554.4, confidence: 0.8, note, cents: 0, word_indices: [2] }))]
+          ...[{ note: 'C#5', midi: 73 }, { note: 'D#5', midi: 75 }, { note: 'F#5', midi: 78 }]
+            .map(({ note, midi }, index) => ({ start_s: 11 + index * 0.2, end_s: 11 + (index + 1) * 0.2 - 0.000001,
+              midi, frequency_hz: 440 * 2 ** ((midi - 69) / 12), confidence: 0.8, note, cents: 0, word_indices: [2] }))]
         : [{ start_s: 4, end_s: 6, midi: 64, frequency_hz: 329.6, confidence: 0.8, note: 'E4', cents: 0, word_indices: [0] }] })) },
   };
 }
