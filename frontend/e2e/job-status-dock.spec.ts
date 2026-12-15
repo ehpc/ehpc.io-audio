@@ -113,33 +113,36 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844
       const cdp = await page.context().newCDPSession(page);
       await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
       try {
-        const swipe = async (dx: number, dy: number, cancel = false) => {
+        const swipe = async (dx: number, dy: number, cancel = false, fromBottom = false) => {
           const box = (await navigation.boundingBox())!;
-          const x = box.x + box.width / 2, y = box.y + 8;
+          const x = box.x + box.width / 2, y = fromBottom ? box.y + box.height - 4 : box.y + 8;
           await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
           await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx / 2, y: y + dy / 2 }] });
           await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx, y: y + dy }] });
+          if (Math.abs(dx) >= 24 || dy >= 24) await expect(navigation).toBeHidden();
           await cdp.send('Input.dispatchTouchEvent', { type: cancel ? 'touchCancel' : 'touchEnd', touchPoints: [] });
         };
         await swipe(0, 15);
         await expect(navigation).toBeVisible();
-        await swipe(60, 8);
+        await swipe(12, 4, true);
         await expect(navigation).toBeVisible();
-        await swipe(0, 45, true);
-        await expect(navigation).toBeVisible();
-        await swipe(0, 45);
-        await expect(navigation).toBeHidden();
-        const restore = page.getByRole('button', { name: 'Show output menu' });
-        await expect(restore).toBeVisible();
-        const box = (await restore.boundingBox())!;
-        expect(box.width).toBeGreaterThanOrEqual(44);
-        expect(box.height).toBeGreaterThanOrEqual(44);
-        expect(await audio.evaluate((element: HTMLAudioElement) => element.currentSrc)).toBe(before.src);
-        expect(await audio.evaluate((element: HTMLAudioElement, time: number) => !element.paused && element.currentTime >= time, before.time)).toBe(true);
-        await info.attach(`hidden-output-menu-${viewport.width}`, { body: await page.screenshot(), contentType: 'image/png' });
-        await restore.click();
-        await expect(navigation).toBeVisible();
-        await expect(navigation.getByRole('link', { name: 'Go to Audio' })).toBeFocused();
+        for (const [dx, dy, cancel, fromBottom] of [[60, 8, false, false], [-60, 8, false, false], [0, 45, false, false], [0, 30, true, true]] as const) {
+          await swipe(dx, dy, cancel, fromBottom);
+          await expect(navigation).toBeHidden();
+          const restore = page.getByRole('button', { name: 'Show output menu' });
+          await expect(restore).toBeVisible();
+          const box = (await restore.boundingBox())!;
+          expect(box.width).toBeGreaterThanOrEqual(44);
+          expect(box.height).toBeGreaterThanOrEqual(44);
+          expect(await audio.evaluate((element: HTMLAudioElement) => element.currentSrc)).toBe(before.src);
+          expect(await audio.evaluate((element: HTMLAudioElement, time: number) => !element.paused && element.currentTime >= time, before.time)).toBe(true);
+          await restore.click();
+          await expect(navigation).toBeVisible();
+          await expect(navigation.getByRole('link', { name: 'Go to Audio' })).toBeFocused();
+        }
+        await navigation.getByRole('link', { name: 'Go to Audio' }).click();
+        await expect(page.locator('#song-audio')).toBeFocused();
+        await info.attach(`swipeable-output-menu-${viewport.width}`, { body: await page.screenshot(), contentType: 'image/png' });
       } finally {
         await cdp.detach();
       }

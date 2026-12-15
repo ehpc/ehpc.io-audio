@@ -81,6 +81,10 @@ const HistoryView: Component<{
               <fieldset class="space-y-1">
                 <legend class="px-2 pb-1 text-xs font-medium text-muted-foreground">Sort library</legend>
                 <label class="flex min-h-11 cursor-pointer items-center gap-2 rounded-sm px-2 text-sm hover:bg-accent">
+                  <input type="radio" name="library-sort" value="activity" checked={props.sort === "activity"} onChange={() => props.onSortChange("activity")} />
+                  Recent activity
+                </label>
+                <label class="flex min-h-11 cursor-pointer items-center gap-2 rounded-sm px-2 text-sm hover:bg-accent">
                   <input type="radio" name="library-sort" value="usage" checked={props.sort === "usage"} onChange={() => props.onSortChange("usage")} />
                   Most used
                 </label>

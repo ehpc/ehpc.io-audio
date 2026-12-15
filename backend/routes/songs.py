@@ -14,7 +14,7 @@ router = APIRouter(tags=["songs"])
 
 @router.get("/songs", response_model=list[SongSummary])
 async def list_songs(
-    session_id: Annotated[str, Depends(get_session_id)], sort: db.JobSort = "usage"
+    session_id: Annotated[str, Depends(get_session_id)], sort: db.JobSort = "activity"
 ) -> list[SongSummary]:
     return await asyncio.to_thread(song_projection.summaries, session_id, sort)
 

@@ -118,7 +118,7 @@ for (const viewport of [
       await sortButton.click();
       const sortPopup = page.getByRole('dialog', { name: 'Sort library options' });
       await expect(sortPopup).toBeVisible();
-      await expect(sortPopup.getByRole('radio', { name: 'Most used' })).toBeChecked();
+      await expect(sortPopup.getByRole('radio', { name: 'Recent activity' })).toBeChecked();
       await page.mouse.move(0, 0);
       await waitForFiniteAnimations(sortPopup);
       await sortPopup.screenshot({ path: info.outputPath(`library-sort-${viewport.width}-actual.png`), animations: 'disabled', caret: 'hide', scale: 'css' });
@@ -146,6 +146,9 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 1000
         }).trim());
         ids.push(id);
       }
+      expect((await page.request.post(`/api/songs/${ids[0]}/open`, {
+        headers: { Origin: process.env.E2E_BASE_URL! },
+      })).ok()).toBe(true);
       execFileSync('uv', ['run', 'python', '-c', String.raw`
 import sys
 from backend import db

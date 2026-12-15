@@ -782,9 +782,9 @@ export async function retryJob(id: number): Promise<SubmitResult> {
   }
   return (await res.json()) as SubmitResult;
 }
-export type LibrarySort = "usage" | "added";
+export type LibrarySort = "activity" | "usage" | "added";
 
-export function listSongs(sort: LibrarySort = "usage"): Promise<SongSummary[]> {
+export function listSongs(sort: LibrarySort = "activity"): Promise<SongSummary[]> {
   return authRequest(`/songs?sort=${sort}`);
 }
 

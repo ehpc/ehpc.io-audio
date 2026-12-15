@@ -116,12 +116,15 @@ describe("HistoryView results", () => {
   });
 
   it("switches the server sort choice through the accessible popup radios", async () => {
-    const [sort, setSort] = createSignal<"usage" | "added">("usage");
+    const [sort, setSort] = createSignal<"activity" | "usage" | "added">("activity");
     render(() => <HistoryView jobs={[urlJob()]} sort={sort()} onSortChange={setSort} onSelect={vi.fn()} onDeleted={vi.fn()} />);
     await userEvent.click(screen.getByRole("button", { name: "Sort library" }));
     const popup = screen.getByRole("dialog", { name: "Sort library options" });
+    const activity = within(popup).getByRole("radio", { name: "Recent activity" });
     const usage = within(popup).getByRole("radio", { name: "Most used" });
     const added = within(popup).getByRole("radio", { name: "Date added (newest first)" });
+    expect(activity).toBeChecked();
+    await userEvent.click(usage);
     expect(usage).toBeChecked();
     await userEvent.click(added);
     expect(added).toBeChecked();

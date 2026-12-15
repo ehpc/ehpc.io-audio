@@ -11,13 +11,17 @@ def merge_songs(conn: sqlite3.Connection, first: int, second: int) -> int:
     if keep == remove:
         return keep
     owners = conn.execute(
-        "SELECT id, session_id, open_count FROM library_songs WHERE id IN (?, ?)",
+        "SELECT id, session_id, open_count, activity_seq "
+        "FROM library_songs WHERE id IN (?, ?)",
         (keep, remove),
     ).fetchall()
     if len(owners) != 2 or owners[0]["session_id"] != owners[1]["session_id"]:
         raise ValueError("Cannot merge songs belonging to different owners")
     count = sum(row["open_count"] for row in owners)
-    conn.execute("UPDATE library_songs SET open_count=? WHERE id=?", (count, keep))
+    conn.execute(
+        "UPDATE library_songs SET open_count=?, activity_seq=? WHERE id=?",
+        (count, max(row["activity_seq"] for row in owners), keep),
+    )
     conn.execute(
         "UPDATE library_song_jobs SET song_id=? WHERE song_id=?", (keep, remove)
     )

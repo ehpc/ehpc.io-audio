@@ -26,12 +26,14 @@ const OutputsNavigation: Component<{ targets: OutputTarget[]; visible: boolean }
   let suppressClickUntil = 0;
   const [mobile, setMobile] = createSignal(false);
   const [dismissed, setDismissed] = createSignal(false);
+  const [dragX, setDragX] = createSignal(0);
   const [dragY, setDragY] = createSignal(0);
   const collapsed = () => mobile() && dismissed();
   const available = () => props.visible && props.targets.length > 0;
   const resetGesture = () => {
     const pointerId = gesture?.pointerId;
     gesture = undefined;
+    setDragX(0);
     setDragY(0);
     if (pointerId !== undefined && navigation?.hasPointerCapture(pointerId)) navigation.releasePointerCapture(pointerId);
   };
@@ -41,26 +43,32 @@ const OutputsNavigation: Component<{ targets: OutputTarget[]; visible: boolean }
     if (focused) queueMicrotask(() => restore?.focus({ preventScroll: true }));
   };
   const startGesture = (event: PointerEvent) => {
-    if (!mobile() || !event.isPrimary || event.pointerType === "mouse" || event.button !== 0) return;
+    if (!mobile() || !event.isPrimary || event.button !== 0) return;
+    suppressClickUntil = 0;
+    if (event.pointerType === "mouse") return;
     gesture = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY };
   };
   const moveGesture = (event: PointerEvent) => {
     if (gesture?.pointerId !== event.pointerId) return;
+    const dx = event.clientX - gesture.startX;
     const dy = event.clientY - gesture.startY;
-    if (dy > 8 && dy > Math.abs(event.clientX - gesture.startX) * 1.5) {
-      navigation!.setPointerCapture(event.pointerId);
-      setDragY(dy);
-      event.preventDefault();
+    const sideways = Math.abs(dx) >= Math.abs(dy);
+    const distance = sideways ? Math.abs(dx) : dy;
+    if (distance <= 8) return;
+    if (!navigation!.hasPointerCapture(event.pointerId)) navigation!.setPointerCapture(event.pointerId);
+    setDragX(sideways ? dx : 0);
+    setDragY(sideways ? 0 : dy);
+    suppressClickUntil = performance.now() + 350;
+    event.preventDefault();
+    if (distance >= 24) {
+      resetGesture();
+      dismiss();
     }
   };
   const finishGesture = (event: PointerEvent) => {
     if (gesture?.pointerId !== event.pointerId) return;
-    const dy = event.clientY - gesture.startY;
-    const dx = Math.abs(event.clientX - gesture.startX);
-    const dragged = dragY() > 0;
+    moveGesture(event);
     resetGesture();
-    if (dragged) suppressClickUntil = performance.now() + 350;
-    if (dy >= 36 && dy > dx * 1.5) dismiss();
   };
   createEffect(() => {
     if (!mobile() || !available()) resetGesture();
@@ -101,8 +109,8 @@ const OutputsNavigation: Component<{ targets: OutputTarget[]; visible: boolean }
 
   return (
     <>
-    <nav ref={navigation} class="outputs-navigation" aria-label="Song outputs" aria-description="Swipe down or press Escape to hide on mobile"
-      hidden={!available() || collapsed()} style={{ transform: dragY() ? `translateY(${dragY()}px)` : undefined }}
+    <nav ref={navigation} class="outputs-navigation" aria-label="Song outputs" aria-description="Swipe sideways or down, or press Escape, to hide on mobile"
+      hidden={!available() || collapsed()} style={{ transform: dragX() || dragY() ? `translate(${dragX()}px, ${dragY()}px)` : undefined }}
       onPointerDown={startGesture} onPointerMove={moveGesture} onPointerUp={finishGesture}
       onPointerCancel={resetGesture} onLostPointerCapture={event => {
         if (event.target === navigation) resetGesture();
@@ -127,6 +135,7 @@ const OutputsNavigation: Component<{ targets: OutputTarget[]; visible: boolean }
     </nav>
     <button ref={restore} type="button" class="outputs-navigation-restore" aria-label="Show output menu"
       title="Show output menu" hidden={!available() || !collapsed()} onClick={() => {
+        suppressClickUntil = 0;
         setDismissed(false);
         queueMicrotask(() => navigation?.querySelector("a")?.focus({ preventScroll: true }));
       }}>⌃</button>

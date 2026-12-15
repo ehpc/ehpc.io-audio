@@ -50,7 +50,7 @@ beforeEach(() => {
   sessionStorage.clear();
   vi.clearAllMocks();
   vi.mocked(api.getCurrentSong).mockResolvedValue(null);
-  vi.mocked(api.listSongs).mockResolvedValue([first, second]);
+  vi.mocked(api.listSongs).mockResolvedValue([second, first]);
   vi.mocked(api.getSong).mockImplementation(async id => detail(id === first.id ? first : second));
   vi.mocked(api.getJob).mockImplementation(async id => work(id, id === 101 ? first.title! : second.title!));
   vi.mocked(api.recordSongOpen).mockImplementation(async id => ({ id, open_count: 1 }));
@@ -92,24 +92,72 @@ it("keeps paired playback together while stopping unrelated audio", () => {
   } finally { master.remove(); vocal.remove(); other.remove(); }
 });
 
-it("promotes only acknowledged opens and preserves them through stale library responses", async () => {
-  const oldListing = Promise.withResolvers<SongSummary[]>();
+it("uses the refreshed server order after an acknowledged open without losing focus", async () => {
   const acknowledgement = Promise.withResolvers<{ id: number; open_count: number }>();
-  vi.mocked(api.listSongs).mockResolvedValueOnce([second, first]).mockReturnValueOnce(oldListing.promise);
+  vi.mocked(api.listSongs).mockResolvedValueOnce([second, first]).mockResolvedValue([first, second]);
   vi.mocked(api.recordSongOpen).mockReturnValueOnce(acknowledgement.promise);
   render(() => <App />);
   const history = await screen.findByRole("region", { name: "History" });
-  const titles = () => within(history).getAllByRole("button").filter(button => ["Harbor song", "Other song"].includes(button.textContent ?? "")).map(button => button.textContent);
+  const titles = () => within(history).getAllByRole("listitem").map(row => row.querySelector("button")?.textContent);
   await waitFor(() => expect(titles()).toEqual(["Other song", "Harbor song"]));
-  await userEvent.click(within(history).getByRole("button", { name: "Harbor song", exact: true }));
+  const chosen = within(history).getByRole("button", { name: "Harbor song", exact: true });
+  chosen.focus();
+  await userEvent.keyboard("{Enter}");
   expect(titles()).toEqual(["Other song", "Harbor song"]);
-  acknowledgement.resolve({ id: 1, open_count: 3 });
+  acknowledgement.resolve({ id: 1, open_count: 1 });
   await waitFor(() => expect(titles()).toEqual(["Harbor song", "Other song"]));
-  oldListing.resolve([second, first]);
-  await oldListing.promise;
-  expect(titles()).toEqual(["Harbor song", "Other song"]);
+  expect(chosen).toHaveFocus();
+  expect(chosen).toHaveAttribute("aria-current", "true");
 });
 
+it("serializes rapid opens and ignores an older listing after a newer selection", async () => {
+  const firstOpen = Promise.withResolvers<void>();
+  const stale = Promise.withResolvers<SongSummary[]>();
+  let order = [second, first];
+  let opened = 0;
+  vi.mocked(api.recordSongOpen).mockImplementation(async id => {
+    if (id === second.id) await firstOpen.promise;
+    const selected = id === first.id ? first : second;
+    order = [selected, ...order.filter(song => song.id !== id)];
+    opened++;
+    return { id, open_count: 1 };
+  });
+  vi.mocked(api.listSongs).mockImplementation(sort =>
+    sort === "usage" && opened === 0 ? stale.promise : Promise.resolve(order));
+  render(() => <App />);
+  const history = await screen.findByRole("region", { name: "History" });
+  await userEvent.click(within(history).getByRole("button", { name: "Sort library" }));
+  await userEvent.click(screen.getByRole("radio", { name: "Most used" }));
+  await userEvent.keyboard("{Escape}");
+  await userEvent.click(within(history).getByRole("button", { name: "Other song", exact: true }));
+  await userEvent.click(within(history).getByRole("button", { name: "Harbor song", exact: true }));
+  firstOpen.resolve();
+  await waitFor(() => expect(within(history).getAllByRole("listitem").map(row => row.querySelector("button")?.textContent)).toEqual(["Harbor song", "Other song"]));
+  stale.resolve([second, first]);
+  await stale.promise;
+  expect(within(history).getAllByRole("listitem").map(row => row.querySelector("button")?.textContent)).toEqual(["Harbor song", "Other song"]);
+  expect(within(history).getByRole("button", { name: "Harbor song", exact: true })).toHaveAttribute("aria-current", "true");
+});
+
+it("promotes a completed background song without changing the selected song", async () => {
+  const running = song(1, "Harbor song", { status: "running", active_work_id: 101, active_work_ids: [101] });
+  let finished = false;
+  vi.mocked(api.listSongs).mockImplementation(async () => finished ? [first, second] : [second, running]);
+  vi.mocked(api.getCurrentSong).mockResolvedValue(running);
+  vi.mocked(api.getJob).mockImplementation(async id => id === 101
+    ? work(101, "Harbor song", { status: "running" })
+    : work(id, "Other song"));
+  render(() => <App />);
+  const history = await screen.findByRole("region", { name: "History" });
+  await screen.findByRole("heading", { name: "Other song", level: 2 });
+  expect(within(history).getByRole("button", { name: "Other song", exact: true })).toHaveAttribute("aria-current", "true");
+  await waitFor(() => expect(api.subscribeToJob).toHaveBeenCalledWith(101, expect.any(Function), expect.any(Function)));
+  finished = true;
+  vi.mocked(api.subscribeToJob).mock.calls.find(([id]) => id === 101)![1](work(101, "Harbor song"));
+  await waitFor(() => expect(within(history).getAllByRole("listitem").map(row => row.querySelector("button")?.textContent)).toEqual(["Harbor song", "Other song"]));
+  expect(within(history).getByRole("button", { name: "Other song", exact: true })).toHaveAttribute("aria-current", "true");
+  expect(screen.getByRole("heading", { name: "Other song", level: 2 })).toBeVisible();
+});
 it("opens a song without promoting it when recording its open fails", async () => {
   vi.mocked(api.recordSongOpen).mockRejectedValueOnce(new Error("offline"));
   render(() => <App />);
@@ -125,7 +173,7 @@ it("preselects the highest-ranked history song after loading and does not count 
   vi.mocked(api.listSongs).mockResolvedValue([recent, mostUsed]);
   vi.mocked(api.getSong).mockImplementation(async id => detail(id === mostUsed.id ? mostUsed : recent));
   render(() => <App />);
-  expect(await screen.findByRole("heading", { name: "Most used", level: 2 })).toBeVisible();
+  expect(await screen.findByRole("heading", { name: "Recent", level: 2 })).toBeVisible();
   expect(api.recordSongOpen).not.toHaveBeenCalled();
 });
 
@@ -173,21 +221,21 @@ it("does not let a late restored-current request replace a manual selection", as
   await pending.promise;
   expect(await screen.findByRole("heading", { name: "Harbor song", level: 2 })).toBeVisible();
 });
-it("preselects the newest song when history is tied on usage", async () => {
+it("preserves server activity order even when creation dates differ", async () => {
   const older = song(3, "Older", { open_count: 2, created_at: 10 });
   const newer = song(4, "Newer", { open_count: 2, created_at: 30 });
   vi.mocked(api.listSongs).mockResolvedValue([older, newer]);
   vi.mocked(api.getSong).mockImplementation(async id => detail(id === older.id ? older : newer));
   render(() => <App />);
-  expect(await screen.findByRole("heading", { name: "Newer", level: 2 })).toBeVisible();
-  expect(api.listSongs).toHaveBeenCalledWith("usage");
+  expect(await screen.findByRole("heading", { name: "Older", level: 2 })).toBeVisible();
+  expect(api.listSongs).toHaveBeenCalledWith("activity");
 });
 
 it("preselects the top history song while independently tracking a different current work", async () => {
   const current = song(1, "Harbor song", { status: "running", active_work_id: 101, active_work_ids: [101] });
   vi.mocked(api.getCurrentSong).mockResolvedValue(current);
   vi.mocked(api.getJob).mockImplementation(async id => work(id, "Harbor song", { status: id === 101 ? "running" : "done" }));
-  vi.mocked(api.listSongs).mockResolvedValue([current, second]);
+  vi.mocked(api.listSongs).mockResolvedValue([second, current]);
   render(() => <App />);
   expect(await screen.findByRole("heading", { name: "Other song", level: 2 })).toBeVisible();
   expect(screen.getByRole("button", { name: "Other song", exact: true })).toHaveAttribute("aria-current", "true");
@@ -203,7 +251,7 @@ it("does not let automatic history selection invalidate an in-flight new submiss
   render(() => <App />);
   fireEvent.input(screen.getByLabelText("Track URL"), { target: { value: "https://example.test/new" } });
   await userEvent.click(screen.getByRole("button", { name: "Download song", exact: true }));
-  listing.resolve([first, second]);
+  listing.resolve([second, first]);
   expect(await screen.findByRole("heading", { name: "Other song", level: 2 })).toBeVisible();
   submission.resolve({ song_id: 1, work_id: 300, status: "queued", position: 1, progress });
   expect(await screen.findByRole("heading", { name: "Harbor song", level: 2 })).toBeVisible();

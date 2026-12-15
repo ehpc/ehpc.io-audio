@@ -311,9 +311,11 @@ Expanded results show **Karaoke with pitches**, **Lyrics with pitches**, then
 **Lyrics**, with the track title above the **Add outputs** action. The Library rail
 keeps History beside the workspace on desktop; on smaller screens, the sticky
 **Library** button opens a drawer and remains available while viewing results.
+On mobile, swipe the output menu sideways or down to hide it; tap **⌃** to restore it.
 The current entry is highlighted and stays in its priority-sorted position.
-Rows default to **Most used** (explicitly opening a library entry); the header's
-**Sort library** popup switches to **Date added (newest first)**. On reload, the
+Rows default to **Recent activity**: choosing a song or completing its processing
+moves it to the top. The header's **Sort library** popup also offers **Most used**
+and **Date added (newest first)**. On reload, the
 top History entry is selected without counting a manual open; independently
 tracked work remains available in the job dock. Only activating a library entry
 counts as an open—not automatic selection or background refreshes. History entries show the full song title, wrapping long titles within

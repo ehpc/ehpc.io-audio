@@ -22,7 +22,7 @@ _RENAMED_OPTIONS = {"chorus": "genders", "vocalists": "lead_backing"}
 
 type CompletedStage = tuple[str, str | None]
 type RetiringStage = tuple[int, str, str]
-type JobSort = Literal["usage", "added"]
+type JobSort = Literal["activity", "usage", "added"]
 type StageOwner = tuple[int, str | None, str | None]
 
 
@@ -99,7 +99,8 @@ CREATE INDEX IF NOT EXISTS idx_jobs_session_id ON jobs(session_id, id DESC);
 CREATE TABLE IF NOT EXISTS library_songs (
     id INTEGER PRIMARY KEY,
     session_id TEXT NOT NULL,
-    open_count INTEGER NOT NULL DEFAULT 0
+    open_count INTEGER NOT NULL DEFAULT 0,
+    activity_seq INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS library_song_jobs (
     job_id INTEGER PRIMARY KEY,
@@ -173,6 +174,18 @@ def _migrate(conn: sqlite3.Connection) -> None:
         conn.execute(
             "ALTER TABLE jobs ADD COLUMN open_count INTEGER NOT NULL DEFAULT 0"
         )
+    song_columns = {
+        row["name"] for row in conn.execute("PRAGMA table_info(library_songs)")
+    }
+    if "activity_seq" not in song_columns:
+        conn.execute(
+            "ALTER TABLE library_songs ADD COLUMN "
+            "activity_seq INTEGER NOT NULL DEFAULT 0"
+        )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_library_songs_activity "
+        "ON library_songs(activity_seq DESC)"
+    )
     snapshot_columns = {
         row["name"] for row in conn.execute("PRAGMA table_info(job_source_snapshots)")
     }
@@ -1131,6 +1144,7 @@ def publish_regeneration(
             "UPDATE jobs SET status='done',finished_at=? WHERE id=? AND internal=1",
             (int(time.time()), work_id),
         )
+        _record_song_activity(conn, original_id, by_work=True)
         _finish_regeneration_work(conn, work_id, None)
 
 
@@ -1264,13 +1278,31 @@ def delete_song(
         return True
 
 
+def _record_song_activity(
+    conn: sqlite3.Connection,
+    identity: int,
+    *,
+    owner: str | None = None,
+    by_work: bool = False,
+    opened: bool = False,
+) -> sqlite3.Row | None:
+    """Advance one song using the serialized database write order, not the clock."""
+    return conn.execute(
+        "UPDATE library_songs SET activity_seq="
+        "(SELECT COALESCE(MAX(activity_seq), 0) + 1 FROM library_songs), "
+        "open_count=open_count+? WHERE id="
+        + ("(SELECT song_id FROM library_song_jobs WHERE job_id=?)" if by_work else "?")
+        + (" AND session_id=?" if owner is not None else "")
+        + " RETURNING open_count",
+        (int(opened), identity, owner)
+        if owner is not None
+        else (int(opened), identity),
+    ).fetchone()
+
+
 def record_song_open(song_id: int, session_id: str) -> int | None:
     with _session() as conn:
-        row = conn.execute(
-            "UPDATE library_songs SET open_count=open_count+1 "
-            "WHERE id=? AND session_id=? RETURNING open_count",
-            (song_id, session_id),
-        ).fetchone()
+        row = _record_song_activity(conn, song_id, owner=session_id, opened=True)
         return row["open_count"] if row is not None else None
 
 
@@ -1489,6 +1521,7 @@ def mark_done(
                 job_id,
             ),
         )
+        _record_song_activity(conn, job_id, by_work=True)
 
 
 def mark_failed(job_id: int, error_message: str) -> None:

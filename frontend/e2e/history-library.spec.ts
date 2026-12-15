@@ -332,3 +332,57 @@ test('Library rail and drawer preserve selection, focus, playback, and responsiv
     }
   }
 });
+
+test('recent activity promotes an opened song and a later completed song', async ({ page }) => {
+  test.setTimeout(60_000);
+  const ids: number[] = [];
+  try {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.goto('/');
+    const source = await readFile(resolve(process.env.E2E_REPO_ROOT!, 'tests/fixtures/auld-lang-syne-full.ogg'));
+    const fixture = JSON.parse(await readFile(resolve(process.env.E2E_REPO_ROOT!, 'frontend/e2e/fixtures/pitch-visual-window.json'), 'utf8')) as { pitch: unknown };
+    await createSeededTrack(page, source, fixture, 'Activity older', ids, 0);
+    await createSeededTrack(page, source, fixture, 'Activity newer', ids, 20);
+    const queuedResponse = await page.request.post('/api/jobs', {
+      headers: { Origin: process.env.E2E_BASE_URL! },
+      multipart: {
+        file: { name: 'Activity pending.ogg', mimeType: 'audio/ogg', buffer: Buffer.concat([source, Buffer.from('Activity pending')]) },
+        detect_pitch: 'true', pitch_semitones: '0', tempo_percent: '100',
+      },
+    });
+    expect(queuedResponse.ok()).toBe(true);
+    const queued = await queuedResponse.json() as { song_id: number; work_id: number };
+    ids.push(queued.song_id);
+    const streamReady = Promise.withResolvers<void>();
+    const completed = Promise.withResolvers<JobDTO>();
+    await page.route(`**/api/jobs/${queued.work_id}/events`, async route => {
+      streamReady.resolve();
+      const job = await completed.promise;
+      await route.fulfill({ status: 200, contentType: 'text/event-stream', body: `data: ${JSON.stringify(job)}\n\n` });
+    });
+    await page.reload();
+    const history = page.getByRole('region', { name: 'History', exact: true });
+    const olderButton = history.getByRole('button', { name: 'Activity older', exact: true });
+    await olderButton.focus();
+    await olderButton.press('Enter');
+    await expect(history.getByRole('listitem').first().getByRole('button', { name: 'Activity older', exact: true })).toBeVisible();
+    await expect(olderButton).toHaveAttribute('aria-current', 'true');
+    await expect(olderButton).toBeFocused();
+    await streamReady.promise;
+    execFileSync('uv', ['run', 'python', '-c', seedLibraryTrack, String(queued.work_id)], {
+      cwd: process.env.E2E_REPO_ROOT!,
+      input: JSON.stringify({ pitch: fixture.pitch, title: 'Activity completed', open_count: 0 }),
+      env: { ...process.env, DATA_DIR: process.env.E2E_DATA_DIR! },
+    });
+    const completedResponse = await page.request.get(`/api/jobs/${queued.work_id}`);
+    expect(completedResponse.ok()).toBe(true);
+    completed.resolve(await completedResponse.json() as JobDTO);
+    await expect(history.getByRole('listitem').first().getByRole('button', { name: 'Activity completed', exact: true })).toBeVisible({ timeout: 20_000 });
+    await expect(olderButton).toHaveAttribute('aria-current', 'true');
+    await expect(page.getByRole('heading', { name: 'Activity older', exact: true })).toBeVisible();
+  } finally {
+    for (const id of ids) expect([204, 404]).toContain((await page.request.delete(`/api/songs/${id}`, {
+      headers: { Origin: process.env.E2E_BASE_URL! },
+    })).status());
+  }
+});

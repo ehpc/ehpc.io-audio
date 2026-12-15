@@ -93,19 +93,31 @@ def _summary(song, rows) -> SongSummary:
 
 
 def summaries(
-    owner: str, sort: db.JobSort = "usage", limit: int = 50
+    owner: str, sort: db.JobSort = "activity", limit: int = 50
 ) -> list[SongSummary]:
-    order = (
-        "s.open_count DESC, first_created DESC, s.id DESC"
-        if sort == "usage"
-        else "first_created DESC, s.id DESC"
+    order = {
+        "activity": (
+            "s.activity_seq DESC, "
+            "COALESCE(last_completed, first_created) DESC, s.id DESC"
+        ),
+        "usage": "s.open_count DESC, first_created DESC, s.id DESC",
+        "added": "first_created DESC, s.id DESC",
+    }[sort]
+    activity = (
+        ", (SELECT MAX(j.finished_at) FROM library_song_jobs m "
+        "JOIN jobs j ON j.id=m.job_id WHERE m.song_id=s.id "
+        "AND j.status='done') AS last_completed"
+        if sort == "activity"
+        else ""
     )
     with db._session() as conn:
         songs = conn.execute(
             "SELECT s.*, (SELECT j.created_at FROM library_song_jobs m "
             "JOIN jobs j ON j.id=m.job_id WHERE m.song_id=s.id "
-            "ORDER BY j.id LIMIT 1) AS first_created FROM library_songs s "
-            "WHERE s.session_id=? AND first_created IS NOT NULL "
+            "ORDER BY j.id LIMIT 1) AS first_created"
+            + activity
+            + " FROM library_songs s WHERE s.session_id=? "
+            "AND first_created IS NOT NULL "
             f"ORDER BY {order} LIMIT ?",
             (owner, limit),
         ).fetchall()

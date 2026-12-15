@@ -1253,6 +1253,21 @@ for (const viewport of [mobile, desktop]) {
         await compare(restore, info, 'mobile-output-menu-restore.png');
         await restore.click();
         await expect(navigation).toBeVisible();
+        const cdp = await page.context().newCDPSession(page);
+        await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+        try {
+          const link = (await navigation.getByRole('link').last().boundingBox())!;
+          const x = link.x + link.width / 2, y = link.y + link.height / 2;
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x - 45, y }] });
+          await expect(navigation).toBeHidden();
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+          await expect(restore).toBeVisible();
+          await restore.click();
+          await expect(navigation).toBeVisible();
+        } finally {
+          await cdp.detach();
+        }
       }
     } finally {
       if (songId) await page.request.delete(`/api/songs/${songId}`, { headers: { Origin: process.env.E2E_BASE_URL! } });

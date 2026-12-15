@@ -35,7 +35,7 @@ const App: Component = () => {
   const [history, setHistory] = createSignal<SongSummary[]>([]);
   const [historyScrollRequest, setHistoryScrollRequest] = createSignal<HistoryScrollRequest | null>(null);
   const [resultsRefreshToken, setResultsRefreshToken] = createSignal(0);
-  const [librarySort, setLibrarySort] = createSignal<LibrarySort>("usage");
+  const [librarySort, setLibrarySort] = createSignal<LibrarySort>("activity");
   const [selectedJobRefreshError, setSelectedJobRefreshError] = createSignal<string | null>(null);
   const [retryingId, setRetryingId] = createSignal<number | null>(null);
   const [retryError, setRetryError] = createSignal<{ jobId: number; message: string } | null>(null);
@@ -54,10 +54,12 @@ const App: Component = () => {
   let openedDuringRestore: number | null = null;
   let selectedWorkId: number | null = null;
   const deletedSongIds = new Set<number>();
-  const acknowledgedCounts = new Map<number, number>();
   let selectionGeneration = 0;
   let selectedRevision = 0;
   let historyRevision = 0;
+  let openQueue = Promise.resolve();
+  let openVersion = 0;
+  let active = true;
   let sourceTarget: HTMLDivElement | undefined;
   let historyScrollToken = 0;
   let progressTarget: HTMLDivElement | undefined;
@@ -92,9 +94,7 @@ const App: Component = () => {
     }, 8_000);
     onCleanup(() => window.clearTimeout(timeout));
   });
-  const orderedHistory = createMemo(() => [...history()].sort((a, b) =>
-    (librarySort() === "usage" ? b.open_count - a.open_count : 0) ||
-    b.created_at - a.created_at || b.id - a.id));
+  const orderedHistory = history;
 
   onMount(() => {
     const query = window.matchMedia?.("(max-width: 1000px)");
@@ -142,9 +142,7 @@ const App: Component = () => {
     try {
       const songs = await listSongs(librarySort());
       if (revision !== historyRevision) return;
-      const visible = songs.filter(song => !deletedSongIds.has(song.id)).map(song => ({
-        ...song, open_count: Math.max(song.open_count, acknowledgedCounts.get(song.id) ?? 0),
-      }));
+      const visible = songs.filter(song => !deletedSongIds.has(song.id));
       setHistory(visible);
       if (initial && generation === selectionGeneration && selectedId() === null && visible.length > 0) {
         selectSong(orderedHistory()[0], { acknowledge: false, userSelection: false });
@@ -249,6 +247,8 @@ const App: Component = () => {
     void refreshHistory();
   });
   onCleanup(() => {
+    active = false;
+    historyRevision++;
     for (const unsubscribe of subscriptions.values()) unsubscribe();
     subscriptions.clear();
   });
@@ -381,12 +381,19 @@ const App: Component = () => {
     } finally { setRetryingId(null); }
   };
   const onHistorySelect = (selected: SongSummary) => {
-    void recordSongOpen(selected.id).then(({ id, open_count }) => {
-      if (deletedSongIds.has(id)) return;
-      acknowledgedCounts.set(id, Math.max(acknowledgedCounts.get(id) ?? 0, open_count));
-      setHistory(items => items.map(item => item.id === id ? { ...item, open_count: Math.max(item.open_count, open_count) } : item));
-      void refreshHistory();
-    }).catch(() => {});
+    ++historyRevision;
+    const version = ++openVersion;
+    openQueue = openQueue.then(async () => {
+      if (!active) return;
+      if (deletedSongIds.has(selected.id)) {
+        if (version === openVersion) void refreshHistory();
+        return;
+      }
+      try {
+        await recordSongOpen(selected.id);
+      } catch { /* The selection remains available even if its open was not recorded. */ }
+      if (active && version === openVersion) void refreshHistory();
+    });
     selectSong(selected, { scroll: true });
     if (libraryOpen()) { selectedFromLibrary = true; setLibraryOpen(false); }
   };
@@ -404,7 +411,6 @@ const App: Component = () => {
   const isActive = () => job()?.status === "queued" || job()?.status === "running";
   const onDeleted = (id: number) => {
     deletedSongIds.add(id);
-    acknowledgedCounts.delete(id);
     historyRevision++;
     setHistory(items => items.filter(item => item.id !== id));
     if (trackedSongId === id) { setTrackedJob(null); trackedSongId = null; }
