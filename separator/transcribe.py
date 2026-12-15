@@ -145,13 +145,12 @@ def _choose_korean_hypotheses(
                 and (alt_frames - raw_frames) * frame_s >= 0.5
             )
             # Whole-window CTC scores are comparable only for similarly sized
-            # targets. Require both an actual CTC gain and nonblank support.
+            # targets. Require a CTC gain and strictly more supported frames;
+            # absolute occupancy varies with the voice and resampling.
             comparable_win = (
                 raw_tokens > 0
                 and 0.65 * raw_tokens <= total_tokens <= 1.5 * raw_tokens
-                and alt_tokens / total_tokens >= 0.15
-                and alt_frames >= raw_frames
-                and alt_frames * frame_s >= 0.3
+                and alt_frames > raw_frames
                 and (alternative_score - raw_score) * emission.shape[0] >= 10
             )
             accept = (not raw_hangul or raw_support.supported_latin_frames == 0) and (
@@ -163,7 +162,7 @@ def _choose_korean_hypotheses(
             language=alternative.language if accept else chunk.language,
             raw_text=chunk.text,
             raw_language=chunk.language,
-            language_policy="korean-acoustic-comparison-v2",
+            language_policy="korean-acoustic-comparison-v3",
             alternative_text=alternative.text,
             alternative_language=alternative.language,
             raw_score=raw_score if math.isfinite(raw_score) else None,

@@ -265,6 +265,45 @@ def test_comparable_length_winner_with_measured_ctc_support():
     assert result.text == alternative
 
 
+@pytest.mark.parametrize(
+    ("raw_frames", "alternative_frames", "alternative_score", "accepted"),
+    [
+        (8, 14, -0.23236120634789081, True),
+        (0, 0, -0.23236120634789081, False),
+        (8, 8, -0.23236120634789081, False),
+        (8, 14, -0.334, False),
+    ],
+)
+def test_comparable_lyrics_use_relative_evidence_not_absolute_occupancy(
+    raw_frames, alternative_frames, alternative_score, accepted
+):
+    raw = "Oh, give it yo, give it yo, give it yo. " * 4
+    alternative = "난 가주는 굿이요 굿이요 가지 마세요 날 정말 돌아가나요"
+    result = _choose_korean_hypotheses(
+        np.zeros(25, dtype=np.float32),
+        [(0, 25)],
+        [chunk(0, raw)],
+        [0],
+        [SimpleNamespace(text=alternative, language="Korean")],
+        cast(
+            "VocalAligner",
+            Aligner(
+                {raw: -0.33414661416633307, alternative: alternative_score},
+                {
+                    raw: (raw_frames, raw_frames, 104),
+                    alternative: (alternative_frames, alternative_frames, 107),
+                },
+                frame_s=0.020016012810248198,
+            ),
+        ),
+    )[0]
+    assert result.text == (alternative if accepted else raw)
+    assert result.raw_support is not None
+    assert result.alternative_support is not None
+    assert result.raw_support["supported_frames"] == raw_frames
+    assert result.alternative_support["supported_frames"] == alternative_frames
+
+
 def test_coverage_does_not_override_strong_english_or_unrelated_mixed_text():
     raw = "I love you baby I need you tonight"
     alternative = "사랑해요 그대여 언제나 함께 해요 나를 떠나지 말아요"

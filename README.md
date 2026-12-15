@@ -23,7 +23,7 @@ Browser → FastAPI / SQLite / single audio worker on the VPS
              ├─ downloads, key preview, source-clock DAG and cache lookup
              ├─ reference HTTP, transcript/section/note assembly, mixes and exports
              ├─ independent local song-discovery worker → OpenRouter / YouTube Music
-             └─ only a missing model stage → audio-inference-v6 / infer
+             └─ only a missing model stage → audio-inference-v7 / infer
                                               one bounded GPU pool
 ```
 
@@ -1364,7 +1364,7 @@ run on the VPS, without acquiring a GPU.
 
 The override accepts `L4`, `L40S`, or the exact CI pool `L40S,A100-80GB` and
 requires an explicit, nonblank `MODAL_APP_NAME` other than `audio-separator`,
-`audio-separator-v2`, `audio-inference-v3`, `audio-inference-v4`, `audio-inference-v5` or `audio-inference-v6`, without surrounding whitespace.
+`audio-separator-v2`, `audio-inference-v3`, `audio-inference-v4`, `audio-inference-v5`, `audio-inference-v6` or `audio-inference-v7`, without surrounding whitespace.
 The pool is restricted to the run-specific CI app names
 `audio-separator-ci-<run>-<attempt>-smoke` and `...-l40s`.
 If `E2E_MODAL_APP_NAME` is set, it must match.
@@ -1432,7 +1432,7 @@ preparation and required neural postprocessing remain intact.
 production frontend, serves it from a real uvicorn backend, and drives Chromium
 through the UI. It requires Modal credentials and an **explicit isolated**
 `E2E_MODAL_APP_NAME`; the harness rejects all protected production names:
-`audio-separator`, `audio-separator-v2`, `audio-inference-v3`, `audio-inference-v4`, `audio-inference-v5` and `audio-inference-v6`.
+`audio-separator`, `audio-separator-v2`, `audio-inference-v3`, `audio-inference-v4`, `audio-inference-v5`, `audio-inference-v6` and `audio-inference-v7`.
 It allocates loopback backend/source-server ports and a temporary `DATA_DIR`,
 serializes GPU jobs, and removes its servers and temporary state afterward.
 It never uses `dev-data/`. Existing processing/audio cases use real native and
@@ -1766,11 +1766,11 @@ published rates; CPU and memory are additional. This is not a whole-run cap or a
 guarantee of capacity. Primary smoke and production idle settings are unchanged.
 Three recent successful full GPU jobs took approximately 54–56 minutes; the
 short first-result budget does not make a successful full run a five-minute job.
-Only a passing main run promotes **`audio-inference-v6`** and publishes the
+Only a passing main run promotes **`audio-inference-v7`** and publishes the
 matching web image. Main is already a release branch: batching changes before a
 main push, rather than merely renaming a run “release,” avoids duplicate paid
-gates. Keep `audio-inference-v5` running while old web instances drain; only stop
-it after the matching v6 web release is live and no v5 calls remain. Protected
+gates. Keep `audio-inference-v6` running while old web instances drain; only stop
+it after the matching v7 web release is live and no v6 calls remain. Protected
 GitOps release paths require the authorized publisher/manual release process.
 Unrelated legacy deployments and all model volumes remain untouched. Promotion
 requires the complete native, listening, seeded, full-stack, GPU and visual gates.
@@ -1937,7 +1937,7 @@ recordings are included or fetched.
 | `DATA_DIR` | `/data` | Persistent SQLite, uploads, results and reusable source-clock artifacts |
 | `QUEUE_CONCURRENCY` | `1` | VPS audio DAG workers; `0` disables their admission during operator reconciliation |
 | `MODAL_ENVIRONMENT` | `ehpc-audio` | Explicit environment for every backend RPC lookup; a nonblank value overrides the default, while missing/blank/whitespace values use the default, never an ambient profile's `main` |
-| `MODAL_APP_NAME` | `audio-inference-v6` | Finite GPU pool exposing only `infer`; v5 stays untouched until web cutover |
+| `MODAL_APP_NAME` | `audio-inference-v7` | Finite GPU pool exposing only `infer`; v6 stays untouched until web cutover |
 | `MODEL_VOLUME_NAME` | `audio-separator-models` | Existing verified model volume; mounted read-only in the GPU pool |
 | `PRODUCER_MANIFEST` | `separator/model_manifest.json` | Exact captured image, native producer identities and consumed model assets |
 | `PREPARED_MODELS_ROOT` | `$DATA_DIR/artifacts` | Private shared weight-verification receipts; independent of computed-output namespaces |
@@ -1983,9 +1983,9 @@ recordings are included or fetched.
    model weights. Credentials and the selected environment must resolve the
    captured volume; there is no fallback to another environment.
 
-   CI and `make deploy-modal` target **`audio-inference-v6`** in **`ehpc-audio`**.
-   This is a breaking producer cutover: deploy v6 first, then update the web
-   release after reviewing and draining old work. Keep v5 available until old
+   CI and `make deploy-modal` target **`audio-inference-v7`** in **`ehpc-audio`**.
+   This is a breaking producer cutover: deploy v7 first, then update the web
+   release after reviewing and draining old work. Keep v6 available until old
    callers have drained; do not replace its producer in place.
 
    The manifest selects the retained immutable producer image plus new local
