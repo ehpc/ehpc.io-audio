@@ -61,6 +61,7 @@ from separator.vocal_contour import (
     CONTOUR_VERSION,
     measure_vocal_contour,
 )
+from separator.vocal_notes import refine_vocal_notes
 
 
 @dataclass
@@ -689,11 +690,12 @@ def run_processing(
                 digest(source),
                 _pitch_result,
             )
+            contour = _vocal_contour(source, context)
             tracks.append(
                 PitchTrack(
                     label,
-                    analysis.tracks[0].notes,
-                    contour=_vocal_contour(source, context),
+                    refine_vocal_notes(analysis.tracks[0].notes, contour),
+                    contour=contour,
                     contour_model=CONTOUR_MODEL,
                 )
             )

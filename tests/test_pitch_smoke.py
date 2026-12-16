@@ -140,11 +140,6 @@ def test_deployed_full_singing_per_stem_words_and_fractional_transform(
     assert analysis.pitch_shift_semitones == 1.25
     assert analysis.timestamp_reference == analysis.pitch_reference == "output"
     assert analysis.word_alignment == "torchaudio/MMS_FA"
-    assert all(
-        note.confidence is None and note.cents is None
-        for track in analysis.tracks
-        for note in track.notes
-    )
     associations = Counter(
         index for note in analysis.tracks[0].notes for index in note.word_indices
     )

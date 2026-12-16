@@ -17,6 +17,7 @@ from separator.stems import (
     VOCALS_STEM,
 )
 from separator.vocal_contour import CONTOUR_MODEL, CONTOUR_VERSION
+from separator.vocal_notes import REFINE_VERSION
 
 
 def output_identity(label: str, options: SeparationOptions) -> str:
@@ -214,6 +215,7 @@ def signatures(options: SeparationOptions) -> dict[str, str]:
                 cache_versions.binary_revision("ffmpeg"),
                 cache_versions.package_revision("numpy"),
             ],
+            REFINE_VERSION,
             options.pitch_semitones,
             options.tempo_percent,
         )

@@ -896,7 +896,15 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
     setSelectedWord(null);
     seek(note.start_s);
   };
-  const noteDescription = (note: PitchNoteDTO) => `${note.note}${note.cents === null ? "" : `, ${note.cents >= 0 ? "+" : ""}${note.cents} cents`}; ${timeLabel(note.start_s)}–${timeLabel(note.end_s)}${note.confidence === null ? "" : `; confidence ${Math.round(note.confidence * 100)}%`}`;
+  const noteDescription = (note: PitchNoteDTO) => {
+    const bass = bassNotes().includes(note);
+    const pitch = note.cents === null ? "" : `, ${note.cents >= 0 ? "+" : ""}${note.cents} cents`;
+    const time = `${timeLabel(note.start_s)}–${timeLabel(note.end_s)}`;
+    if (bass) return `${note.note}${pitch}; ${time}${note.confidence === null ? "" : `; confidence ${Math.round(note.confidence * 100)}%`}`;
+    return note.confidence === null
+      ? `${note.note}; ${time}; estimated pitch, unverified`
+      : `${note.note}${pitch}; ${time}; measured center ${note.frequency_hz.toFixed(1)} Hz; confidence quality ${Math.round(note.confidence * 100)}% (not a calibrated probability)`;
+  };
   const changeZoom = (next: number) => {
     const old = zoom();
     const center = viewport ? (viewport.scrollLeft + viewport.clientWidth / 2 - AXIS_WIDTH) / old : 0;
@@ -1154,7 +1162,7 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
                 <g class="pitch-octave-guides" aria-hidden="true" pointer-events="none">
                   <For each={guideNotes()}>{note => {
                     const x = () => note.start_s * zoom();
-                    const y = () => (rows()[0] - Math.round(note.midi)) * ROW_HEIGHT + 2;
+                    const y = () => (rows()[0] - note.midi) * ROW_HEIGHT + 2;
                     const noteWidth = () => Math.max(2, (note.end_s - note.start_s) * zoom());
                     return <g data-note={note.note}>
                       <rect x={x()} y={y()} width={noteWidth()} height={ROW_HEIGHT - 4} rx="3" />
@@ -1165,9 +1173,10 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
                 </g>
                 <For each={[...notes(), ...bassNotes()]}>{note => {
                   const x = () => note.start_s * zoom();
-                  const y = () => (rows()[0] - Math.round(note.midi)) * ROW_HEIGHT + 2;
+                  const bass = bassNotes().includes(note);
+                  const y = () => (rows()[0] - (bass ? Math.round(note.midi) : note.midi)) * ROW_HEIGHT + 2;
                   const noteWidth = () => Math.max(2, (note.end_s - note.start_s) * zoom());
-                  return <g class="pitch-note" classList={{ "pitch-note-bass": bassNotes().includes(note), "pitch-note-selected": note === selectedNote() || (selectedWord() !== null && note.word_indices.includes(selectedWord()!)) }} role="button" tabIndex={0}
+                  return <g class="pitch-note" classList={{ "pitch-note-bass": bass, "pitch-note-unverified": !bass && note.confidence === null, "pitch-note-selected": note === selectedNote() || (selectedWord() !== null && note.word_indices.includes(selectedWord()!)) }} role="button" tabIndex={0}
                     aria-label={`${bassNotes().includes(note) ? "Bass: " : ""}${noteDescription(note)}`} data-note={note.note} data-start={note.start_s} data-end={note.end_s}
                     aria-describedby={tooltip()?.key === note ? tooltipId : undefined}
                     onPointerEnter={event => hoverNote(event, event.currentTarget, note)} onPointerLeave={dismissTooltip}
@@ -1248,7 +1257,13 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
       </Portal>}</Show>
       <div class="pitch-selection" aria-live="polite">
         <Show when={selectedNote()} fallback={<Show when={selectedWord() === null}><span>Select a note or word for details.</span></Show>}>{note => <>
-          <Show when={bassNotes().includes(note())}>Bass · </Show><strong>{note().note}</strong> · <Show when={note().cents !== null}>{note().cents! >= 0 ? "+" : ""}{note().cents} cents · </Show>{note().frequency_hz.toFixed(1)} Hz{note().confidence === null ? " nominal" : ""} · {timeLabel(note().start_s)}–{timeLabel(note().end_s)}<Show when={note().confidence !== null}> · confidence {Math.round(note().confidence! * 100)}%</Show>
+          <Show when={bassNotes().includes(note())} fallback={<>
+            <strong>{note().note}</strong> · <Show when={note().confidence !== null} fallback={<>Estimated pitch, unverified</>}>
+              <Show when={note().cents !== null}>{note().cents! >= 0 ? "+" : ""}{note().cents} cents · </Show>Measured center {note().frequency_hz.toFixed(1)} Hz · confidence quality {Math.round(note().confidence! * 100)}% (not a calibrated probability)
+            </Show> · {timeLabel(note().start_s)}–{timeLabel(note().end_s)}
+          </>}>
+            Bass · <strong>{note().note}</strong> · <Show when={note().cents !== null}>{note().cents! >= 0 ? "+" : ""}{note().cents} cents · </Show>{note().frequency_hz.toFixed(1)} Hz{note().confidence === null ? " nominal" : ""} · {timeLabel(note().start_s)}–{timeLabel(note().end_s)}<Show when={note().confidence !== null}> · confidence {Math.round(note().confidence! * 100)}%</Show>
+          </Show>
           <Show when={note().word_indices.length > 0}><span> · Approximate words: {note().word_indices.map(index => lyrics.text(analysis().words[index].text)).join(" ")}</span></Show>
         </>}</Show>
         <Show when={selectedWord() !== null}><span>“{lyrics.text(analysis().words[selectedWord()!].text)}” · approximate full-vocal word alignment.</span></Show>

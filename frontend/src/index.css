@@ -407,6 +407,7 @@ html:has(.job-dock), html:has(.outputs-navigation:not([hidden])), html:has(.outp
 .pitch-grid { stroke: hsl(var(--border)); stroke-width: 1; }
 .pitch-note { cursor: pointer; }
 .pitch-note rect { fill: hsl(var(--primary)); fill-opacity: .66; stroke: hsl(var(--primary)); }
+.pitch-note-unverified rect { stroke-dasharray: 4 3; }
 .pitch-note text { fill: hsl(var(--background)); font-family: ui-monospace, monospace; font-weight: 700; pointer-events: none; }
 .pitch-note-selected rect { fill-opacity: 1; stroke: #fbbf24; stroke-width: 2; }
 .pitch-octave-guides { --octave-guide-color: #fff1a8; }

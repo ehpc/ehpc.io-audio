@@ -356,6 +356,25 @@ def test_producer_identity_excludes_release_metadata_and_targets_lyrics_policy(
     assert changed["lyrics"] != baseline["lyrics"]
 
 
+def test_vocal_refinement_revision_invalidates_only_pitch_and_pitched_lyrics(
+    monkeypatch, tmp_path
+):
+    fixture_manifest(tmp_path / "producer")
+    monkeypatch.setattr(
+        config, "PRODUCER_MANIFEST", tmp_path / "producer" / "fixture-manifest.json"
+    )
+    options = SeparationOptions(
+        detect_pitch=True, extract_lyrics=True, extract_vocals=True
+    )
+    baseline = coverage.signatures(options)
+    monkeypatch.setattr(coverage, "REFINE_VERSION", coverage.REFINE_VERSION + "-next")
+    changed = coverage.signatures(options)
+    assert {key for key in baseline if baseline[key] != changed[key]} == {
+        "pitch",
+        "pitched_lyrics",
+    }
+
+
 def test_cleanup_and_mix_identities_have_distinct_readable_names():
     raw = SeparationOptions(drums=True)
     clean = SeparationOptions(drums=True, decrowd=True)

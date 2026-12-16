@@ -258,6 +258,45 @@ def test_contour_is_cached_separately_from_expensive_note_inference(
     assert not operations and len(measurements) == 2
 
 
+def test_vocal_notes_use_measured_centers_before_export_without_changing_bass(tmp_path):
+    source = tmp_path / "source.wav"
+    source.write_bytes(tone_wav((220,), 2))
+    producer = tmp_path / "producer"
+    manifest = fixture_manifest(producer, signals={"vocals": StemSignal(330, 2)})
+
+    def infer(request, key):
+        return cpu_inference(request, key, root=producer)
+
+    context = processing.ProcessingContext(tmp_path / "cache", manifest, infer)
+    result = processing.run_processing(
+        source, SeparationOptions(detect_pitch=True), tmp_path, context
+    )
+    assert result.pitch_json is not None
+    pitch = pitch_from_json(result.pitch_json)
+    voice, bass = pitch.tracks
+    assert voice.label == "vocals" and bass.label == "bass"
+    assert voice.notes[0].frequency_hz == pytest.approx(330, abs=1)
+    assert voice.notes[0].confidence is not None
+    assert voice.notes[0].cents is not None
+    assert bass.notes[0].confidence is None
+
+    def forbidden(*args):
+        raise AssertionError("Refining cached vocals repeated a neural producer")
+
+    context.infer = forbidden
+    shifted = processing.run_processing(
+        source,
+        SeparationOptions(detect_pitch=True, pitch_semitones=12, tempo_percent=200),
+        tmp_path,
+        context,
+    )
+    assert shifted.pitch_json is not None
+    shifted_voice = pitch_from_json(shifted.pitch_json).tracks[0]
+    assert shifted_voice.notes[0].frequency_hz == pytest.approx(660, abs=2)
+    assert shifted_voice.notes[0].midi == pytest.approx(voice.notes[0].midi + 12)
+    assert shifted_voice.notes[0].start_s == pytest.approx(voice.notes[0].start_s / 2)
+
+
 @pytest.mark.parametrize(
     "version,expected",
     [

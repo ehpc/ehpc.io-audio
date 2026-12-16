@@ -832,10 +832,14 @@ The estimator is [MuScriptor Large](https://github.com/muscriptor/muscriptor),
 conditioned on voice and applied to the full original stem. Its own audio loader
 decodes, averages channels and resamples to mono 16 kHz once. Note events retain
 their source timing and overlapping pitches; no beat-grid quantization or external
-clip segmentation is applied. Note blocks are discrete MIDI events, with nominal
-equal-tempered frequencies and no measured event detuning. A separate CPU
-periodicity estimator measures a continuous, **dark-green dominant-vocal pitch
-curve** from the original isolated vocals, retaining cents, vibrato and slides.
+clip segmentation is applied. Vocal note proposals are checked against stable,
+reliably voiced regions of the independent measured pitch contour. Supported
+blocks retain measured detuning; sustained changes can split a block, and continuous
+same-pitch fragments can merge. Slides and vibrato are not snapped to a scale.
+Short, overlapping or acoustically ambiguous proposals remain explicitly
+unverified. Bass events are not refined by the vocal tracker.
+A separate CPU periodicity estimator measures the **dark-green dominant-vocal
+pitch curve**, retaining cents, vibrato and slides.
 Silent or uncertain frames leave gaps. Nearby measured periodicity peaks help
 resolve brief octave ambiguity; very short, widely separated fragments are
 omitted, and abrupt pitch breaks are not connected across the octave.

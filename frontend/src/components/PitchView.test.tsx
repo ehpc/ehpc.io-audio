@@ -76,10 +76,25 @@ it("shows nominal model notes without invented confidence or measured cents", as
   };
   render(() => <PitchView job={source} />);
   const timeline = screen.getByRole("region", { name: "Scrollable vocal melody timeline" });
-  const modelNote = within(timeline).getByRole("button", { name: /^C#4;/ });
-  expect(modelNote.getAttribute("aria-label")).not.toMatch(/confidence|cents/);
+  const modelNote = within(timeline).getByRole("button", { name: /^C#4;.*estimated pitch, unverified/ });
+  expect(modelNote).toHaveClass("pitch-note-unverified");
+  expect(modelNote.getAttribute("aria-label")).not.toMatch(/confidence|cents|Hz/);
   await userEvent.click(modelNote);
-  expect(screen.getByText(/281\.1 Hz nominal/)).toBeInTheDocument();
+  expect(document.querySelector(".pitch-selection")).toHaveTextContent("Estimated pitch, unverified");
+  expect(document.querySelector(".pitch-selection")).not.toHaveTextContent(/281\.1|Hz|confidence|cents/);
+});
+
+it("shows a detuned vocal center and quality without treating confidence as probability", async () => {
+  render(() => <PitchView job={job()} />);
+  const note = screen.getByRole("button", { name: /^C#4, \+25 cents;/ });
+  expect(note).not.toHaveClass("pitch-note-unverified");
+  expect(note).toHaveAttribute("aria-label", expect.stringContaining("measured center 281.1 Hz; confidence quality 90% (not a calibrated probability)"));
+  await userEvent.click(note);
+  expect(document.querySelector(".pitch-selection")).toHaveTextContent("+25 cents · Measured center 281.1 Hz · confidence quality 90% (not a calibrated probability)");
+  const rect = note.querySelector("rect")!;
+  const next = screen.getByRole("button", { name: /^D#4, \+25 cents;/ }).querySelector("rect")!;
+  expect(Number(rect.getAttribute("y")) - Number(next.getAttribute("y"))).toBe(48);
+  expect(Number(rect.getAttribute("y")) % 24).toBe(20);
 });
 
 it("transposes the displayed reference without changing its processed source or playback time", async () => {
@@ -1196,7 +1211,7 @@ it.each([["instruments", /Instruments/], ["drums", /Drums only/], ["drums-vocals
 it("overlays bass only for bass backgrounds and uses each output's own revision", () => {
   const source = job();
   source.pitch = { ...pitch, tracks: [...pitch.tracks, { label: "bass", notes: [
-    { ...pitch.tracks[0].notes[0], midi: 40, note: "E2", frequency_hz: 82.4, word_indices: [] },
+    { ...pitch.tracks[0].notes[0], midi: 40, note: "E2", frequency_hz: 82.4, cents: null, confidence: null, word_indices: [] },
   ] }] };
   const manifest = (label: string) => ({ label, filename: `${label}.mp3`, download_name: `${label}.mp3`, duration_s: 70, size_bytes: 1 });
   const refs: SongOutputRef[] = [
@@ -1210,7 +1225,11 @@ it("overlays bass only for bass backgrounds and uses each output's own revision"
   expect(bass.getAttribute("src")).toContain("/jobs/22/results/bass?revision=bass-r1");
   expect(document.querySelectorAll(".pitch-note-bass")).toHaveLength(1);
   expect(screen.getByText("Bass notes")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /^Bass: E2/ })).toBeInTheDocument();
+  const bassNote = screen.getByRole("button", { name: /^Bass: E2/ });
+  expect(bassNote).not.toHaveClass("pitch-note-unverified");
+  expect(bassNote).not.toHaveAttribute("aria-label", expect.stringContaining("unverified"));
+  fireEvent.click(bassNote);
+  expect(document.querySelector(".pitch-selection")).toHaveTextContent("Bass · E2 · 82.4 Hz nominal");
   const mix = chooseBackground(/^Bass \+ Vocals/);
   expect(mix.getAttribute("src")).toContain("/jobs/23/results/bass-vocals?revision=mix-r2");
   expect(document.querySelectorAll(".pitch-note-bass")).toHaveLength(1);
