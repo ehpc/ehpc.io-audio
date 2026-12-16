@@ -1,6 +1,7 @@
 import io
 import subprocess
 import time
+from itertools import pairwise
 
 import numpy as np
 import soundfile as sf
@@ -122,3 +123,55 @@ def test_small_signal_finishes_promptly():
     points = measure_vocal_contour_array(tone(220, 3), RATE)
     assert len(points) == 150
     assert time.monotonic() - start < 5
+
+
+def test_harmonic_rich_voice_rejects_brief_octave_ambiguity():
+    t = np.arange(2 * RATE) / RATE
+    frequency = np.full(len(t), 220.0)
+    phase = 2 * np.pi * np.cumsum(frequency) / RATE
+    # A changing fundamental-to-overtone ratio causes periodicity peaks at
+    # both F0 and 2*F0, as occurs in vowel/consonant transitions.
+    fundamental = np.full(len(t), 0.11)
+    fundamental[(t >= 0.97) & (t < 1.03)] = 0.01
+    audio = fundamental * np.sin(phase) + 0.3 * np.sin(2 * phase)
+    points = measure_vocal_contour_array(audio, RATE)
+    measured = [
+        (point["time_s"], point["frequency_hz"])
+        for point in points
+        if 0.15 < point["time_s"] < 1.85 and point["frequency_hz"] is not None
+    ]
+    assert len(measured) > 70
+    assert all(
+        abs(cents(value, frequency[round(t_s * RATE)])) < 35 for t_s, value in measured
+    )
+
+
+def test_real_sustained_octave_change_remains_visible_without_vertical_join():
+    audio = np.concatenate((tone(220, 0.7), tone(440, 0.7)))
+    points = measure_vocal_contour_array(audio, RATE)
+    low = voiced(points, 0.2, 0.6)
+    high = voiced(points, 0.85, 1.25)
+    assert len(low) >= 15 and len(high) >= 15
+    assert abs(cents(np.median(low), 220)) < 5
+    assert abs(cents(np.median(high), 440)) < 5
+    for first, second in pairwise(points):
+        a, b = first["frequency_hz"], second["frequency_hz"]
+        assert a is None or b is None or abs(cents(a, b)) <= 700
+
+
+def test_octave_transients_next_to_silence_or_noise_do_not_bridge_gap():
+    rng = np.random.default_rng(28)
+    audio = np.concatenate(
+        (
+            tone(220, 0.5),
+            tone(440, 0.04),
+            np.zeros(int(0.2 * RATE)),
+            rng.normal(0, 0.08, int(0.2 * RATE)),
+            tone(330, 0.5),
+        )
+    )
+    points = measure_vocal_contour_array(audio, RATE)
+    assert all(p["frequency_hz"] is None for p in points if 0.60 <= p["time_s"] < 0.88)
+    for first, second in pairwise(points):
+        a, b = first["frequency_hz"], second["frequency_hz"]
+        assert a is None or b is None or abs(cents(a, b)) <= 700

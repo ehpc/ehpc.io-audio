@@ -296,12 +296,17 @@ def fetch_reference(metadata: ReferenceMetadata) -> ReferenceRecord | None:
         ) from exc
 
 
+def _title_identity(text: str) -> tuple[str, ...]:
+    """Keep every title/version token, ignoring typographic separators."""
+    return tuple(tokens(text)) or (normalize(text),)
+
+
 def _matches(metadata: ReferenceMetadata, record: ReferenceRecord) -> bool:
-    # Full names, including live/remix/version qualifiers, must match. Never
-    # strip qualifiers to make an album recording stand in for another version.
+    # Full title content, including live/remix/version qualifiers, must match.
+    # Parentheses versus a dash are typography, not a different recording.
     return (
         normalize(metadata.artist) == normalize(record.artist)
-        and normalize(metadata.title) == normalize(record.title)
+        and _title_identity(metadata.title) == _title_identity(record.title)
         and (not metadata.album or normalize(metadata.album) == normalize(record.album))
         and isfinite(record.duration_s)
         and abs(metadata.duration_s - record.duration_s) <= 2
@@ -313,7 +318,7 @@ def _cache_path(cache: Path, metadata: ReferenceMetadata) -> Path:
     # Revalidate the complete record after reading; never reuse by title alone.
     identity = {
         "artist": normalize(metadata.artist),
-        "title": normalize(metadata.title),
+        "title": _title_identity(metadata.title),
         "album": normalize(metadata.album or ""),
         "duration_s": round(metadata.duration_s),
     }

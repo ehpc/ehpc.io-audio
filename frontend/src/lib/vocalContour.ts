@@ -13,6 +13,9 @@ export interface VocalContourOptions {
 // Infer the transformed frame cadence locally: tempo changes the output hop.
 // A small fixed neighborhood keeps viewport updates independent of song length.
 const CADENCE_NEIGHBORS = 8;
+// A half-octave jump between adjacent F0 estimates is more likely a tracker
+// octave error or voice switch than a continuous vocal trajectory.
+const MAX_FRAME_JUMP_SEMITONES = 6;
 
 /** Project sorted, output-clock F0 frames into canvas coordinates. */
 export function vocalContourPath({ samples, zoom, axisWidth, start, end, referenceShift, yForMidi }: VocalContourOptions): string {
@@ -35,7 +38,7 @@ export function vocalContourPath({ samples, zoom, axisWidth, start, end, referen
   // With only two frames the cadence is unknowable; avoid joining distant points.
   const maxGap = samples.length > 2 && Number.isFinite(cadence) ? cadence * 1.5 : 0.1;
   const parts: string[] = [];
-  let previous: { time: number; y: number } | undefined;
+  let previous: { time: number; midi: number; y: number } | undefined;
   let drawing = false;
   const point = (command: "M" | "L", time: number, y: number) => {
     parts.push(`${command}${axisWidth + time * zoom} ${y}`);
@@ -47,8 +50,11 @@ export function vocalContourPath({ samples, zoom, axisWidth, start, end, referen
       previous = undefined;
       drawing = false;
     } else {
-      const current = { time: sample.time_s, y: yForMidi(69 + 12 * Math.log2(frequency / 440) + referenceShift) };
-      const connected = previous !== undefined && current.time > previous.time && current.time - previous.time <= maxGap;
+      const midi = 69 + 12 * Math.log2(frequency / 440) + referenceShift;
+      const current = { time: sample.time_s, midi, y: yForMidi(midi) };
+      const connected = previous !== undefined && current.time > previous.time
+        && current.time - previous.time <= maxGap
+        && Math.abs(current.midi - previous.midi) < MAX_FRAME_JUMP_SEMITONES;
       if (connected && previous) {
         const from = Math.max(start, previous.time);
         const to = Math.min(end, current.time);

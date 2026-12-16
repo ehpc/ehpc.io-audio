@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     import numpy as np
 
 CONTOUR_MODEL = "mpm-dominant-voice"
-CONTOUR_VERSION = "1"
+CONTOUR_VERSION = "2"
 _SAMPLE_RATE = 16000
 _HOP_SECONDS = 0.02
 _WINDOW_SECONDS = 0.08
@@ -30,6 +30,85 @@ class ContourFrame(TypedDict):
     time_s: float
     frequency_hz: float | None
     confidence: float
+
+
+type PitchCandidate = tuple[float, float]
+type CandidateFrame = tuple[list[PitchCandidate], float | None]
+
+
+def _finish_contour(result: list[ContourFrame]) -> None:
+    """Break implausible joins and reject very short pitch-break fragments.
+
+    This does not interpolate or change any measured frequency. A sustained
+    large leap remains visible after a one-frame gap; a short fragment after a
+    stable pitch is too ambiguous to claim as a separate voice or note.
+    """
+    import math  # noqa: PLC0415
+
+    start = 0
+    previous_length = 0
+    previous_end_frequency: float | None = None
+    while start < len(result):
+        frequency = result[start]["frequency_hz"]
+        if frequency is None:
+            previous_length = 0
+            previous_end_frequency = None
+            start += 1
+            continue
+        end = start + 1
+        last_frequency = frequency
+        while end < len(result):
+            next_frequency = result[end]["frequency_hz"]
+            if (
+                next_frequency is None
+                or abs(math.log2(next_frequency / last_frequency)) > 7 / 12
+            ):
+                break
+            last_frequency = next_frequency
+            end += 1
+        length = end - start
+        if previous_end_frequency is not None:
+            if length <= 4 and previous_length >= 3:
+                for index in range(start, end):
+                    result[index]["frequency_hz"] = None
+            else:
+                result[start]["frequency_hz"] = None
+        previous_length = length
+        previous_end_frequency = last_frequency
+        start = end
+
+
+def _resolve_candidates(
+    frames: list[CandidateFrame],
+    index: int,
+) -> PitchCandidate | None:
+    """Use nearby independent estimates to disambiguate periodicity peaks."""
+    import math  # noqa: PLC0415
+
+    candidates, selected = frames[index]
+    if selected is None:
+        return None
+    neighbors = [
+        frequency
+        for offset in (-2, -1, 1, 2)
+        if 0 <= index + offset < len(frames)
+        for frequency in [frames[index + offset][1]]
+        if frequency is not None
+    ]
+
+    # Only compare measured, confidently periodic candidates. Prefer the
+    # original MPM choice on a tie, so real sustained pitch changes settle.
+    def votes(frequency: float) -> int:
+        return sum(abs(math.log2(other / frequency)) < 2 / 12 for other in neighbors)
+
+    selected_votes = votes(selected)
+    best = next(candidate for candidate in candidates if candidate[0] == selected)
+    for candidate in candidates:
+        support = votes(candidate[0])
+        if support >= 2 and support > selected_votes:
+            best = candidate
+            selected_votes = support
+    return best
 
 
 def measure_vocal_contour_array(
@@ -60,6 +139,20 @@ def measure_vocal_contour_array(
         raise ValueError("sample_rate is too low for the vocal pitch range")
     fft_size = 1 << (2 * window - 1).bit_length()
     result: list[ContourFrame] = []
+    history: list[CandidateFrame] = [([], None), ([], None)]
+    resolved = 0
+
+    def advance(entry: CandidateFrame) -> None:
+        nonlocal resolved
+        history.append(entry)
+        if len(history) == 5:
+            choice = _resolve_candidates(history, 2)
+            if choice is not None:
+                result[resolved]["frequency_hz"] = choice[0]
+                result[resolved]["confidence"] = choice[1]
+            resolved += 1
+            del history[0]
+
     for start in range(0, len(samples), hop * _BATCH_FRAMES):
         centers = np.arange(start, min(len(samples), start + hop * _BATCH_FRAMES), hop)
         # Only the current batch is materialized, including the end padding.
@@ -102,18 +195,25 @@ def measure_vocal_contour_array(
             )
             frequency = None
             confidence = 0.0
+            measured: list[PitchCandidate] = []
             if rms[index] >= _MIN_RMS and len(candidates):
                 peak = float(np.max(curve[candidates]))
-                # MPM: choose the earliest strong peak, avoiding subharmonics.
-                lag = int(
-                    candidates[np.flatnonzero(curve[candidates] >= 0.9 * peak)[0]]
-                )
-                confidence = float(np.clip(curve[lag], 0.0, 1.0))
-                if confidence >= _MIN_CONFIDENCE:
+                confidence = float(np.clip(peak, 0.0, 1.0))
+                for lag_value in candidates:
+                    lag = int(lag_value)
+                    strength = float(np.clip(curve[lag], 0.0, 1.0))
+                    if strength < _MIN_CONFIDENCE or strength < peak - 0.15:
+                        continue
                     left, mid, right = curve[lag - 1 : lag + 2]
                     curvature = left - 2 * mid + right
                     offset = 0.5 * (left - right) / curvature if curvature else 0.0
-                    frequency = float(sample_rate / (lag + offset))
+                    measured.append((float(sample_rate / (lag + offset)), strength))
+                # MPM selects the first strong periodicity peak. The temporal
+                # resolver can pick another measured peak when neighbors agree.
+                for candidate_frequency, strength in measured:
+                    if strength >= 0.9 * peak:
+                        frequency, confidence = candidate_frequency, strength
+                        break
             result.append(
                 {
                     "time_s": float(center / sample_rate),
@@ -121,6 +221,10 @@ def measure_vocal_contour_array(
                     "confidence": confidence,
                 }
             )
+            advance((measured, frequency))
+    advance(([], None))
+    advance(([], None))
+    _finish_contour(result)
     return result
 
 

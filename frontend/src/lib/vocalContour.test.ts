@@ -55,6 +55,37 @@ describe("recorded vocal contour", () => {
     expect(frames[50_000]).toEqual(sample(1000, 69 + (50_000 % 3) / 10));
   });
 
+  it("does not draw octave-error spikes, including where they cross viewport boundaries", () => {
+    // The middle frame resembles the 190.10s tracker outlier in the reported recording.
+    const frames = [sample(0, 62), sample(0.02, 62.2), sample(0.04, 74.1),
+      sample(0.06, 62.4), sample(0.08, 62.5)];
+    const result = points(vocalContourPath(options(frames, { start: 0.01, end: 0.07, referenceShift: 3.5 })));
+    expect(result.map(p => p.command)).toEqual(["M", "L", "M", "M", "L"]);
+    expect(result.map(p => p.x)).toEqual([55, 56, 58, 60, 61]);
+    expect(result[0].y).toBeCloseTo(34.4);
+    expect(result[4].y).toBeCloseTo(34.05);
+
+    // Neither edge may interpolate a segment across a rejected jump.
+    expect(points(vocalContourPath(options(frames, { start: 0.025, end: 0.035 })))).toEqual([]);
+    expect(points(vocalContourPath(options(frames, { start: 0.045, end: 0.055 })))).toEqual([]);
+  });
+
+  it("does not join duplicate or backwards timestamps", () => {
+    const frames = [sample(0, 69), sample(0.02, 69.2), sample(0.02, 70),
+      sample(0.01, 70.1), sample(0.03, 70.2), sample(0.05, 70.3)];
+    const result = points(vocalContourPath(options(frames)));
+    expect(result.map(p => p.command)).toEqual(["M", "L", "M", "M", "L", "L"]);
+    expect(result.map(p => p.x)).toEqual([54, 56, 56, 55, 57, 59]);
+  });
+
+  it("retains continuous glissando and vibrato without snapping or flattening", () => {
+    const midis = [60, 62, 64, 66, 68, 68.3, 67.7, 68.2];
+    const frames = midis.map((midi, i) => sample(i * 0.02, midi));
+    const result = points(vocalContourPath(options(frames, { end: 0.2, referenceShift: -0.5 })));
+    expect(result.map(p => p.command)).toEqual(["M", ...Array(7).fill("L")]);
+    midis.forEach((midi, i) => expect(result[i].y).toBeCloseTo(100 - midi + 0.5));
+  });
+
   it("uses the transformed local cadence rather than assuming original-clock spacing", () => {
     const frames = [sample(0, 69), sample(0.2, 70), sample(0.4, 71), sample(1, 72), sample(1.2, 73)];
     const result = points(vocalContourPath(options(frames, { end: 1.2 })));

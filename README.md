@@ -836,8 +836,11 @@ clip segmentation is applied. Note blocks are discrete MIDI events, with nominal
 equal-tempered frequencies and no measured event detuning. A separate CPU
 periodicity estimator measures a continuous, **dark-green dominant-vocal pitch
 curve** from the original isolated vocals, retaining cents, vibrato and slides.
-Silent or uncertain frames leave gaps. It estimates one dominant periodic voice,
-not every overlapping singer; bleed and octave errors can still affect it.
+Silent or uncertain frames leave gaps. Nearby measured periodicity peaks help
+resolve brief octave ambiguity; very short, widely separated fragments are
+omitted, and abrupt pitch breaks are not connected across the octave.
+It estimates one dominant periodic voice, not every overlapping singer;
+bleed and octave ambiguity can still affect it.
 The curve follows the same output pitch/tempo projection as note events.
 **Bass** and **Bass + Vocals** additionally show actual bass-instrument note
 detections as a differently colored, translucent layer; they do not acquire vocal
@@ -2215,9 +2218,10 @@ Lyrics extraction resolves a reference **before recognition**, using the public
 [LRCLIB metadata API](https://lrclib.net/docs). Identity comes only from actual
 artist/title tags on uploads, or yt-dlp's structured artist/track/album/duration
 fields for URLs. Filenames, uploader names and inferred video titles are not
-credible identity. Full normalized artist/title, album when available, and a
-duration difference of at most two seconds must match. Version qualifiers are
-never stripped to substitute an album recording for a live/remixed recording.
+credible identity. Normalized artist, full title/version content, album when
+available, and a duration difference of at most two seconds must match.
+Equivalent title punctuation is allowed, but version qualifiers are never stripped
+to substitute an album recording for a live/remixed recording.
 Metadata matching is necessary, not proof that every published word is sung.
 
 The client makes one bounded request with an identifying User-Agent, no API key,

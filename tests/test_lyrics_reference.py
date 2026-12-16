@@ -187,6 +187,56 @@ def test_exact_live_version_is_not_stripped_to_album_version(provider):
     assert lookup_reference(METADATA).review.status == "rejected"
 
 
+@pytest.mark.parametrize(
+    ("source_title", "provider_title"),
+    [
+        ("Synthetic Song (Club Mix)", "Synthetic Song - Club Mix"),
+        ("Synthetic Song [Club Mix]", "Synthetic Song — Club Mix"),
+    ],
+)
+def test_equivalent_title_separators_preserve_canonical_chorus_and_provider_clock(
+    provider, tmp_path, source_title, provider_title
+):
+    chorus = "푸른 별빛 고요한 밤"
+    metadata = replace(METADATA, title=source_title)
+    provider["body"].update(
+        trackName=provider_title,
+        plainLyrics=chorus,
+        syncedLyrics=f"[02:56.73] {chorus}",
+    )
+    result = lookup_reference(metadata, tmp_path)
+    assert result.record is not None
+    assert result.review.lines[0].text == chorus
+    assert result.review.lines[0].provider_start_s == 176.73
+    assert result.review.provider_timing_status == "candidate"
+    assert result.review.lines[0].start_s is None
+    assert parse_qs(urlsplit(provider["calls"][0]).query)["track_name"] == [
+        source_title
+    ]
+    provider["status"] = 503
+    cached = lookup_reference(replace(metadata, title=provider_title), tmp_path)
+    assert cached.record == result.record
+    assert cached.review.cached is True
+    assert len(provider["calls"]) == 1
+
+
+@pytest.mark.parametrize(
+    "provider_title",
+    [
+        "Synthetic Song",
+        "Synthetic Song - Radio Mix",
+        "Synthetic Song (Club Mix Live)",
+    ],
+)
+def test_title_separator_equivalence_never_discards_version_content(
+    provider, provider_title
+):
+    provider["body"]["trackName"] = provider_title
+    result = lookup_reference(replace(METADATA, title="Synthetic Song (Club Mix)"))
+    assert result.record is None
+    assert result.review.status == "rejected"
+
+
 def test_missing_credible_identity_never_contacts_provider(provider):
     result = lookup_reference(None)
     assert result.review.status == "skipped"
