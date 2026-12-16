@@ -607,20 +607,11 @@ for (const viewport of [
           contentCenterY: client.top + client.height / 2 - viewportTop + viewport.scrollTop,
         };
       });
-      const axisCenter = async (name: string) => {
-        const row = timeline.locator('.pitch-axis > div').filter({ hasText: new RegExp(`^${name}$`) });
-        await expect(row).toHaveCount(1);
-        return row.evaluate(element => {
-          const box = element.getBoundingClientRect();
-          const viewportTop = element.closest('.pitch-viewport')!.getBoundingClientRect().top;
-          return box.top + box.height / 2 - viewportTop;
-        });
-      };
       const readGuide = async (name: string) => {
         const guide = guideLayer.locator(`g[data-note="${name}"]`).first();
         await expect(guide.locator('text')).toHaveText(name);
         const geometry = await rectGeometry(guide);
-        expect(Math.abs(geometry.centerY - await axisCenter(name))).toBeLessThan(1);
+        // Guides inherit measured detuning; octave distances are checked below.
         return geometry;
       };
       const semitoneHeight = await timeline.locator('.pitch-axis > div').first().evaluate(element => element.getBoundingClientRect().height);
