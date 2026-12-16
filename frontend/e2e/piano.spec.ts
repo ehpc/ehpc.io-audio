@@ -210,7 +210,8 @@ for (const width of [390, 1440]) {
     const note = view.getByRole('button', { name: /^C4;/ });
     await expect(note).not.toHaveAttribute('aria-label', /confidence|cents|NaN/);
     await note.click();
-    await expect(view.locator('.pitch-selection')).toContainText('261.6 Hz nominal');
+    await expect(note).toHaveClass(/pitch-note-unverified/);
+    await expect(view.locator('.pitch-selection')).toContainText('Estimated pitch, unverified');
     await expect(view.locator('.pitch-selection')).not.toContainText(/confidence|cents|NaN/);
     const audio = view.locator('audio:not([hidden])');
     await audio.evaluate(async (element: HTMLAudioElement) => { element.currentTime = 2.5; await element.play(); });
