@@ -1,7 +1,8 @@
 """Exact-version LRCLIB lookup and independently corroborated lyric alignment.
 
-Provider text never supplies timestamps. Unconfirmed lines remain explicitly
-untimed; the original, unprompted recognizer output is retained verbatim.
+Provider metadata establishes eligibility, not lyrical truth. Provider line clocks
+are candidates, not measured word bounds; unconfirmed lines remain untimed and
+the original, unprompted recognizer output is retained verbatim.
 """
 
 import hashlib
@@ -114,6 +115,8 @@ class ReferenceReview:
     )
     provider_timing_reason: str | None = None
     synced_lyrics_sha256: str | None = None
+    reviewed_source_url: str | None = None
+    reviewed_sha256: str | None = None
 
 
 @dataclass(frozen=True)
@@ -191,6 +194,8 @@ def reference_review_from_dict(value: dict) -> ReferenceReview:
                 "provider_timing_status",
                 "provider_timing_reason",
                 "synced_lyrics_sha256",
+                "reviewed_source_url",
+                "reviewed_sha256",
             )
             if key in value
         },
@@ -419,6 +424,18 @@ def _lookup_reference(
     if not cached and cache is not None:
         assert fetched_at is not None
         _store_reference(cache, metadata, record, fetched_at)
+    # Preserve the original provider hash and cache before applying reviewed text.
+    synced_lyrics_sha256 = (
+        hashlib.sha256(record.synced_lyrics.encode()).hexdigest()
+        if record.synced_lyrics
+        else None
+    )
+    reviewed_source_url = reviewed_sha256 = None
+    if cache is not None:
+        from separator.reviewed_lyrics import apply_review  # noqa: PLC0415
+
+        record, reviewed_source_url, reviewed_sha256 = apply_review(record, cache)
+    assert record.plain_lyrics is not None
     return ReferenceLookup(
         record,
         replace(
@@ -434,11 +451,9 @@ def _lookup_reference(
                 record.duration_s,
             ),
             provider_timing_status="candidate" if record.synced_lyrics else "absent",
-            synced_lyrics_sha256=(
-                hashlib.sha256(record.synced_lyrics.encode()).hexdigest()
-                if record.synced_lyrics
-                else None
-            ),
+            synced_lyrics_sha256=synced_lyrics_sha256,
+            reviewed_source_url=reviewed_source_url,
+            reviewed_sha256=reviewed_sha256,
         ),
     )
 

@@ -1942,3 +1942,34 @@ it("skips five active-media seconds across original and transformed clocks while
   fireEvent.click(forward);
   expect(song.currentTime).toBe(pitch.source_duration_s);
 });
+
+it("shows reviewed lyric authority separately from the unchanged provider and raw recognition", () => {
+  const source = job();
+  source.transcript = {
+    status: "recognized", language: "en", timestamp_reference: "original",
+    sections: [], structure_model: null, presentation_lines: [],
+    segments: [{ start_s: 1, end_s: 2, text: "Silver light" }],
+    timestamped_text: "[00:01] Silver light\n",
+    original_timestamped_text: "[00:01] Silver night\n",
+    reference: {
+      status: "partial", reason: "Reviewed text; independent timing checks retained.",
+      provider: "LRCLIB", source_url: "https://lrclib.net/api/get/123",
+      reviewed_source_url: "https://example.org/author-correction",
+      reviewed_sha256: "a".repeat(64), record_id: 123,
+      artist: "Artist", title: "Track", album: null, duration_s: 4, agreement: 0.8,
+      corrections: [], original_segments: [{ start_s: 1, end_s: 2, text: "Silver night" }],
+      original_words: [],
+    },
+  };
+  render(() => <TranscriptView job={source} />);
+  expect(screen.getByLabelText("Timestamped lyrics")).toHaveTextContent("[00:01] Silver light");
+  fireEvent.click(screen.getByText("Online alignment and raw recognition details"));
+  expect(screen.getByRole("link", { name: "verification source" })).toHaveAttribute(
+    "href", "https://example.org/author-correction",
+  );
+  expect(screen.getByRole("link", { name: "LRCLIB source: Artist — Track" })).toHaveAttribute(
+    "href", "https://lrclib.net/api/get/123",
+  );
+  fireEvent.click(screen.getByText("Original ASR (before reference comparison)"));
+  expect(screen.getByText("[00:01] Silver night")).toBeVisible();
+});

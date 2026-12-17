@@ -1153,7 +1153,8 @@ for (const viewport of [mobile, desktop]) {
         text: 'Amber lanterns shine. Silver branches sleep.', language: 'English' }],
       reference: {
         status: 'partial', reason: 'One reference-aligned line; conflicting recognition retained.',
-        provider: 'Synthetic test fixture', source_url: null, record_id: null,
+        provider: 'Synthetic test fixture', source_url: 'https://example.org/provider-record', record_id: null,
+        reviewed_source_url: 'https://example.org/author-correction', reviewed_sha256: 'a'.repeat(64),
         artist: 'Synthetic Artist', title: 'Synthetic Song', album: null, duration_s: 4,
         agreement: 0.75, fetched_at: '2026-01-01T12:00:00+00:00', cached: true,
         original_segments: original, original_words: [], corrections: [],
@@ -1176,6 +1177,7 @@ for (const viewport of [mobile, desktop]) {
     await expect(view).toBeVisible();
     await view.getByText('Online alignment and raw recognition details', { exact: true }).click();
     await view.getByText('Canonical reference order and audio support', { exact: true }).click();
+    await expect(view.getByRole('link', { name: 'verification source' })).toHaveAttribute('href', 'https://example.org/author-correction');
     await expect(view.getByText('??:?? · 67% local word agreement', { exact: false })).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

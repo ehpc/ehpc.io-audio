@@ -467,6 +467,10 @@ def transcribe_source(
     reference_identity = asdict(review)
     for field in ("fetched_at", "cached", "reason"):
         reference_identity.pop(field, None)
+    # Optional review provenance must not invalidate unrelated unreviewed songs.
+    for field in ("reviewed_source_url", "reviewed_sha256"):
+        if reference_identity.get(field) is None:
+            reference_identity.pop(field, None)
     key = cache_key(
         context.manifest.operation_identity("recognition"),
         context.manifest.operation_identity("alignment"),

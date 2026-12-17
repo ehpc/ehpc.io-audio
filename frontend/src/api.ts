@@ -303,6 +303,8 @@ export interface ReferenceReviewDTO {
   provider_timing_status?: "absent" | "candidate" | "validated" | "rejected";
   provider_timing_reason?: string | null;
   synced_lyrics_sha256?: string | null;
+  reviewed_source_url?: string | null;
+  reviewed_sha256?: string | null;
 }
 
 export interface JobDTO {

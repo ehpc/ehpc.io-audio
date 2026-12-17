@@ -2228,6 +2228,28 @@ Equivalent title punctuation is allowed, but version qualifiers are never stripp
 to substitute an album recording for a live/remixed recording.
 Metadata matching is necessary, not proof that every published word is sung.
 
+An exact recording match does not make a provider's wording authoritative.
+For a verified provider error, an operator can prepare an explicit reviewed
+whole-line correction:
+
+```sh
+python -m backend.review_lyrics --work-id WORK_ID \
+  --before 'Original complete line' --after 'Verified complete line' \
+  --expected-count 2 --source-url 'https://example.org/author-correction' \
+  --reason 'Verified correction from the songwriter'
+```
+
+The default is a dry run; add `--apply` to publish. A different existing review
+requires `--replace`. Reviews bind the exact provider record, recording metadata,
+original text hashes and occurrence counts; stale reviews fail explicitly.
+Original provider bytes and independent ASR are retained. Reviewed wording
+preserves provider line clocks but must be freshly aligned for word timings.
+Regenerate the affected cached song afterward to publish the correction;
+publishing a review alone does not rewrite saved results. Review manifests live
+under `artifacts/lyrics-references/reviewed/` and are not disposable cache entries.
+The lyrics details show both the original provider and the review's source.
+
+
 The client makes one bounded request with an identifying User-Agent, no API key,
 scraping, lyrics-prompted LLM, or immediate retry of HTTP errors/throttling.
 Successful public records, including their original line-synced LRC, are cached

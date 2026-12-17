@@ -34,6 +34,12 @@ const TranscriptView: Component<{ job: JobDTO; compact?: boolean }> = (props) =>
               {review().provider} source: {review().artist} — {review().title}
             </a>
           )}</Show>
+          <Show when={review().reviewed_source_url}>{url => (
+            <p class="text-xs text-muted-foreground">
+              Reviewed lyric correction: <a href={url()} target="_blank" rel="noopener noreferrer" class="text-primary underline">verification source</a>.
+              {" "}The original provider record and independent recognition are retained; corrected words require fresh alignment.
+            </p>
+          )}</Show>
           <Show when={review().agreement !== null}>
             <p class="text-xs text-muted-foreground">Ordered full-text agreement: {Math.round((review().agreement ?? 0) * 100)}%.</p>
           </Show>
@@ -46,7 +52,7 @@ const TranscriptView: Component<{ job: JobDTO; compact?: boolean }> = (props) =>
           <Show when={(review().lines?.length ?? 0) > 0}>
             <details>
               <summary class="flex min-h-11 cursor-pointer items-center text-sm font-medium text-primary">Canonical reference order and audio support</summary>
-              <p class="text-xs text-muted-foreground">Local agreement selects candidates, not proof of every word. Independent recognized variants/adlibs remain in provenance; only acoustically reconciled reference text replaces them. Provider line priors are not measured word times.</p>
+              <p class="text-xs text-muted-foreground">Canonical text comes from the matched provider or an explicitly reviewed correction, not proof of every word. Independent recognized variants/adlibs remain in provenance. Provider line priors are not measured word times.</p>
               <ol class="list-inside list-decimal space-y-2 text-sm">
                 <For each={review().lines}>{line => (
                   <li class="rounded border border-border p-2">
