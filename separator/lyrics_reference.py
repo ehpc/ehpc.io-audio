@@ -18,10 +18,11 @@ from pathlib import Path
 from statistics import median
 from typing import Literal
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 from separator.artifact_cache import atomic_write, locked, record_path
+from separator.lyric_sources import SourceLookup, source_lookup_from_dict
 from separator.lyrics import (
     CanonicalWordPosition,
     Transcript,
@@ -77,6 +78,12 @@ class ReferenceLine:
     context_end_s: float | None = None
     provider_start_s: float | None = None
     provider_end_s: float | None = None
+    provider_text: str | None = None
+    proposed_text: str | None = None
+    source_urls: list[str] = field(default_factory=list)
+    verification_status: Literal[
+        "unchecked", "corroborated", "conflict", "acoustically_verified"
+    ] = "unchecked"
 
 
 @dataclass(frozen=True)
@@ -117,6 +124,9 @@ class ReferenceReview:
     synced_lyrics_sha256: str | None = None
     reviewed_source_url: str | None = None
     reviewed_sha256: str | None = None
+    source_verification: SourceLookup | None = None
+    source_verification_checked_at: float | None = None
+    source_verification_expires_at: float | None = None
 
 
 @dataclass(frozen=True)
@@ -196,6 +206,8 @@ def reference_review_from_dict(value: dict) -> ReferenceReview:
                 "synced_lyrics_sha256",
                 "reviewed_source_url",
                 "reviewed_sha256",
+                "source_verification_checked_at",
+                "source_verification_expires_at",
             )
             if key in value
         },
@@ -213,6 +225,11 @@ def reference_review_from_dict(value: dict) -> ReferenceReview:
             HistoricalReferenceCorrection(**item)
             for item in value.get("corrections", [])
         ],
+        source_verification=(
+            source_lookup_from_dict(value["source_verification"])
+            if value.get("source_verification") is not None
+            else None
+        ),
     )
 
 
@@ -797,6 +814,10 @@ def reuse_exact_asr_candidates(
     for index, line in enumerate(review.lines):
         if (
             index in aligned
+            or (
+                line.provider_text is not None
+                and tokens(line.text) != tokens(line.provider_text)
+            )
             or line.provider_start_s is None
             or line.provider_end_s is None
         ):
@@ -869,6 +890,26 @@ def reuse_exact_asr_candidates(
     return result, reused
 
 
+def _source_witnesses(review: ReferenceReview, index: int, line: ReferenceLine) -> bool:
+    lookup = review.source_verification
+    if lookup is None or lookup.status != "matched":
+        return False
+    hosts = set()
+    for source in lookup.sources:
+        if source.url not in line.source_urls:
+            continue
+        if not any(
+            item.line_index == index and tokens(item.text) == tokens(line.text)
+            for item in source.lines
+        ):
+            continue
+        parsed = urlsplit(source.url)
+        host = parsed.hostname
+        if parsed.scheme == "https" and host:
+            hosts.add(host.lower().removeprefix("www."))
+    return len(hosts) >= 2
+
+
 def apply_reference(
     transcript: Transcript,
     review: ReferenceReview,
@@ -885,6 +926,65 @@ def apply_reference(
     previous_end = 0.0
     for index, line in enumerate(review.lines):
         candidate = aligned.get(index, [])
+        provisional = line.provider_text is not None and tokens(line.text) != tokens(
+            line.provider_text
+        )
+        evidence = (acoustic_evidence or {}).get(index)
+        if provisional:
+            valid_candidate = bool(candidate) and all(
+                word.alignment_score is not None
+                and isfinite(word.alignment_score)
+                and isfinite(word.start_s)
+                and isfinite(word.end_s)
+                and word.start_s >= 0
+                and word.end_s > word.start_s
+                for word in candidate
+            )
+            valid_candidate = (
+                valid_candidate
+                and [token for word in candidate for token in tokens(word.text)]
+                == tokens(line.text)
+                and candidate[0].start_s >= previous_end
+                and not any(b.start_s < a.end_s for a, b in pairwise(candidate))
+            )
+            strong_acoustics = (
+                valid_candidate
+                and evidence is not None
+                and isfinite(evidence.canonical_log_score)
+                and isfinite(evidence.alternative_log_score)
+                and isfinite(evidence.log_odds)
+                and isfinite(evidence.context_start_s)
+                and isfinite(evidence.context_end_s)
+                and evidence.context_end_s > evidence.context_start_s
+                and evidence.frame_count > 0
+                and evidence.log_odds >= log(10)
+                and sum(word.alignment_score or 0.0 for word in candidate)
+                / len(candidate)
+                >= 0.06
+                and tokens(evidence.alternative_text) == tokens(line.provider_text)
+            )
+            if (
+                not strong_acoustics
+                or line.proposed_text is None
+                or tokens(line.proposed_text) != tokens(line.text)
+                or not _source_witnesses(review, index, line)
+                or (asr_reused and index in asr_reused)
+            ):
+                lines.append(
+                    replace(
+                        line,
+                        text=line.provider_text,
+                        status="unconfirmed",
+                        start_s=None,
+                        end_s=None,
+                        verification_status="conflict",
+                        reason=(
+                            "External proposal lacked sufficient independent source "
+                            "and acoustic evidence; provider text retained."
+                        ),
+                    )
+                )
+                continue
         expected = tokens(line.text)
         if (
             not candidate
@@ -902,7 +1002,8 @@ def apply_reference(
                 )
             )
             continue
-        evidence = (acoustic_evidence or {}).get(index)
+        if provisional:
+            line = replace(line, verification_status="acoustically_verified")
         if evidence is not None:
             nearby = tokens(evidence.recognized_text)
             line = replace(
@@ -1013,18 +1114,23 @@ def apply_reference(
                 unconfirmed_words=unconfirmed,
                 recognized_variant=" ".join(local) if local != expected else None,
                 reason=(
-                    "Exact unprompted ASR words and their existing acoustic "
-                    "timestamps matched uniquely within validated provider bounds; "
-                    "the provider did not supply the word timings."
-                    if asr_reused and index in asr_reused
+                    "Independent lyric sources agree, and a same-frame acoustic "
+                    "comparison favored their proposal over the original provider text."
+                    if provisional
                     else (
-                        "Reference-aligned after a positive whole-context acoustic "
-                        "comparison against the preserved independent ASR variant. "
-                        "Scores are not calibrated lyric correctness."
-                        if acoustically_resolved and local != expected
-                        else "Reference-aligned phrase with independent lexical "
-                        "support; not proof of every canonical word. Uncorroborated "
-                        "words have no published word timestamps."
+                        "Exact unprompted ASR words and their existing acoustic "
+                        "timestamps matched uniquely within validated provider bounds; "
+                        "the provider did not supply the word timings."
+                        if asr_reused and index in asr_reused
+                        else (
+                            "Reference-aligned after a positive whole-context acoustic "
+                            "comparison against the preserved independent ASR variant. "
+                            "Scores are not calibrated lyric correctness."
+                            if acoustically_resolved and local != expected
+                            else "Reference-aligned phrase with independent lexical "
+                            "support; not proof of every canonical word. "
+                            "Uncorroborated words have no published word timestamps."
+                        )
                     )
                 ),
             )

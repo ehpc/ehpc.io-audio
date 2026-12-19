@@ -399,6 +399,14 @@ html:has(.job-dock), html:has(.outputs-navigation:not([hidden])), html:has(.outp
 .pitch-ruler { position: sticky; top: 0; height: 32px; background: hsl(var(--muted)); z-index: 4; border-bottom: 1px solid hsl(var(--border)); font: 12px ui-monospace, monospace; cursor: pointer; user-select: none; }
 .pitch-ruler > span { position: absolute; top: 0; padding: 7px 3px; white-space: nowrap; }
 .pitch-ruler > .pitch-axis-corner { position: sticky; left: 0; display: block; width: 54px; height: 32px; background: hsl(var(--muted)); z-index: 5; }
+.pitch-ruler { touch-action: none; }
+.pitch-loop-help, .pitch-loop-status { font-size: 13px; }
+.pitch-loop-status { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-variant-numeric: tabular-nums; }
+.pitch-loop-status button { min-height: 36px; padding: 4px 10px; border: 1px solid hsl(var(--border)); border-radius: 6px; }
+.pitch-loop-overlay { position: absolute; top: 0; bottom: 0; z-index: 2; border-inline: 2px solid #0284c7; background: rgb(14 165 233 / 18%); pointer-events: none; }
+.pitch-loop-marker { position: absolute; top: 2px; padding: 2px 4px; border-radius: 3px; background: #075985; color: white; font: 11px ui-monospace, monospace; white-space: nowrap; }
+.pitch-loop-start { left: 0; }
+.pitch-loop-end { right: 0; top: 22px; }
 .pitch-notes { position: relative; }
 .pitch-axis { position: sticky; left: 0; width: 54px; z-index: 3; background: hsl(var(--card)); border-right: 1px solid hsl(var(--border)); font: 12px ui-monospace, monospace; }
 .pitch-axis > div { display: flex; align-items: center; justify-content: center; border-bottom: 1px solid hsl(var(--border)); }

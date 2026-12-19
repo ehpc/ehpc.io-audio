@@ -101,6 +101,24 @@ it("reserves server-defined wide glyph columns without splitting ordinary text i
   expect(text.childNodes.length).toBeLessThan(15);
 });
 
+it("offers keyboard timestamp navigation without changing text or making unknown times clickable", async () => {
+  const seek = vi.fn();
+  const text = "Tonality: E minor\n        C4\n[00:02] 星\n[??:??] unknown\n";
+  render(() => <PitchedLyricsView job={{ ...job, pitched_lyrics: [{ label: "lead", text, wide_characters: "星" }] }} onSeek={seek} />);
+  const region = screen.getByRole("region", { name: "Aligned pitch and lyric text" });
+  expect(region.textContent).toBe(text);
+  expect(within(region).getAllByRole("button")).toHaveLength(1);
+  const timestamp = within(region).getByRole("button", { name: "[00:02] — go to karaoke" });
+  timestamp.focus();
+  await userEvent.keyboard("{Enter}");
+  expect(seek).toHaveBeenCalledWith(2);
+});
+
+it("explains when a pitched version has no karaoke", () => {
+  render(() => <PitchedLyricsView job={job} />);
+  expect(screen.getByRole("button", { name: "[00:02] — Karaoke for this version is unavailable; add karaoke output" })).toBeDisabled();
+});
+
 it("shows the requested pitched output without surfacing hidden analysis as extra views or audio exports", async () => {
   render(() => <ResultsView job={job} onReset={vi.fn()} />);
   expect((await screen.findByRole("region", { name: "Aligned pitch and lyric text" })).textContent).toBe(job.pitched_lyrics![0].text);

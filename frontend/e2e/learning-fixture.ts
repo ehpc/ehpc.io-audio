@@ -71,13 +71,14 @@ from backend import config, db
 from backend.queue import _persist_results
 from separator.lyrics import transcript_from_json
 from separator.stems import StemResult
+from tests.inference_fixture import offline_lyric_fixture
 assert config.QUEUE_CONCURRENCY == 0
 assert config.DATA_DIR.resolve() == Path(os.environ['E2E_DATA_DIR']).resolve()
 job = db.get_job(int(sys.argv[1]))
 assert job is not None and job.status == 'queued' and job.modal_call_id is None
 source = (config.UPLOADS_DIR / str(job.id) / job.source_value).read_bytes()
 manifest = _persist_results(job, {'song': StemResult(source, 0)})
-db.mark_done(job.id, manifest, transcript_from_json(sys.stdin.read()), None)
+db.mark_done(job.id, manifest, offline_lyric_fixture(transcript_from_json(sys.stdin.read())), None)
 `;
 
 export async function seedLearning(page: Page, options: { untimed?: boolean; missingOriginal?: boolean; wordTail?: boolean; tempo?: number } = {}) {

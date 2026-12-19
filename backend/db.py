@@ -486,7 +486,8 @@ def _missing_coverage(
     missing = dict(required)
     for row in conn.execute(
         "SELECT j.id,j.options_json,j.coverage_json,j.result_manifest_json,"
-        "j.result_generation,j.transcript_json IS NOT NULL AS has_transcript,"
+        "j.result_generation,j.transcript_json,"
+        "j.transcript_json IS NOT NULL AS has_transcript,"
         "j.pitch_json IS NOT NULL AS has_pitch FROM jobs j "
         "JOIN library_song_jobs m ON m.job_id=j.id "
         "WHERE m.song_id=? AND j.status='done' AND j.coverage_json IS NOT NULL "
@@ -507,6 +508,11 @@ def _missing_coverage(
         directory = config.RESULTS_DIR / str(row["id"])
         if row["result_generation"] is not None:
             directory = directory / "generations" / row["result_generation"]
+        current_lyrics = (
+            row["has_transcript"]
+            and bool({"lyrics", "pitched_lyrics"} & missing.keys())
+            and coverage.lyric_proof_current(row["transcript_json"])
+        )
         for key, signature in list(missing.items()):
             if known.get(key) != signature:
                 continue
@@ -522,7 +528,7 @@ def _missing_coverage(
                     ):
                         del missing[key]
                         break
-            elif key == "lyrics" and row["has_transcript"]:
+            elif key == "lyrics" and current_lyrics:
                 del missing[key]
             elif key == "pitch" and row["has_pitch"]:
                 vocals = any(
@@ -538,7 +544,7 @@ def _missing_coverage(
                     or (directory / ".pitch-vocals.mp3").is_file()
                 ):
                     del missing[key]
-            elif key == "pitched_lyrics" and row["has_pitch"] and row["has_transcript"]:
+            elif key == "pitched_lyrics" and row["has_pitch"] and current_lyrics:
                 del missing[key]
         if not missing:
             break

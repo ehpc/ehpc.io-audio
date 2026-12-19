@@ -618,6 +618,7 @@ from backend.queue import _persist_results
 from separator.lyrics import transcript_from_json
 from separator.pitch import pitch_from_json,pitch_to_json
 from separator.stems import StemResult
+from tests.inference_fixture import offline_lyric_fixture
 value=json.load(sys.stdin)
 job=db.get_job(int(sys.argv[1]))
 assert job is not None
@@ -627,7 +628,7 @@ assert config.QUEUE_CONCURRENCY == 0
 with cache_catalog.capture() as recorder:
  recorder.bind(source,job.title)
  manifest=_persist_results(job,{label:StemResult(source,0) for label in value.get('playback_labels',['song'])})
-db.mark_done(job.id,manifest,transcript_from_json(json.dumps(value['transcript'])),
+db.mark_done(job.id,manifest,offline_lyric_fixture(transcript_from_json(json.dumps(value['transcript']))),
     pitch_to_json(pitch_from_json(json.dumps(value['pitch']))))
 if 'original_key' in value:
  with db._session() as conn:
@@ -875,8 +876,13 @@ for (const viewport of [mobile, desktop]) {
 for (const viewport of [mobile, desktop]) {
   test(`timeline loading and vertical follow ${viewport.width}`, async ({ page }, info) => {
     test.setTimeout(120_000);
+    const { promise: delayed, resolve: release } = Promise.withResolvers<void>();
+    const { promise: delayedSong, resolve: releaseSong } = Promise.withResolvers<void>();
+    // Gate both equivalent main URLs before navigation: opening now preloads
+    // audio, and an untransformed version can use the original full song.
+    await page.route(/\/api\/jobs\/\d+\/(?:results\/song|original)\?/, async route => { await delayedSong; await route.continue(); });
     await page.setViewportSize(viewport);
-    await page.goto('/');
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
     const source = await readFile(resolve(process.env.E2E_REPO_ROOT!, 'tests/fixtures/auld-lang-syne-full.ogg'));
     const fixture = JSON.parse(await readFile(resolve(process.env.E2E_REPO_ROOT!, 'frontend/e2e/fixtures/line-pitch-fallback.json'), 'utf8'));
     fixture.pitch.tracks = [{ label: 'vocals', notes: [
@@ -890,14 +896,12 @@ for (const viewport of [mobile, desktop]) {
     } });
     expect(response.ok()).toBe(true);
     const { work_id: jobId, song_id: songId } = await response.json() as { work_id: number; song_id: number };
-    const { promise: delayed, resolve: release } = Promise.withResolvers<void>();
-    const { promise: delayedSong, resolve: releaseSong } = Promise.withResolvers<void>();
     try {
       execFileSync('uv', ['run', 'python', '-c', publishTimeline, String(jobId)], {
         cwd: process.env.E2E_REPO_ROOT!, input: JSON.stringify({ ...fixture, playback_labels: ['song', 'vocals'] }),
         env: { ...process.env, DATA_DIR: process.env.E2E_DATA_DIR! },
       });
-      await page.reload();
+      await page.reload({ waitUntil: 'domcontentloaded' });
       const view = page.getByRole('region', { name: 'Karaoke with pitches', exact: true });
       await expect(view).toBeVisible();
       const heading = page.getByRole('heading', { name: 'Karaoke with pitches' });
@@ -906,7 +910,6 @@ for (const viewport of [mobile, desktop]) {
         return Math.abs((icon.top + icon.bottom) / 2 - (box.top + box.bottom) / 2);
       });
       expect(alignment).toBeLessThan(2);
-      await page.route(`**/api/jobs/${jobId}/results/song?*`, async route => { await delayedSong; await route.continue(); });
       const transport = view.getByRole('group', { name: 'Timeline playback' });
       const controlGeometry = () => transport.evaluate(group => {
         const origin = group.getBoundingClientRect();
@@ -1126,10 +1129,11 @@ const publishReference = String.raw`
 import json,sys
 from backend import db
 from separator.lyrics import transcript_from_json
+from tests.inference_fixture import offline_lyric_fixture
 value=json.load(sys.stdin)
 job=db.get_job(int(sys.argv[1]))
 assert job is not None
-db.mark_done(job.id,[],transcript_from_json(json.dumps(value)),None)
+db.mark_done(job.id,[],offline_lyric_fixture(transcript_from_json(json.dumps(value))),None)
 `;
 
 for (const viewport of [mobile, desktop]) {
@@ -1190,8 +1194,9 @@ import json,sys
 from backend import db
 from separator.lyrics import transcript_from_json
 from separator.pitch import pitch_from_json,pitch_to_json
+from tests.inference_fixture import offline_lyric_fixture
 value=json.load(sys.stdin)
-db.mark_done(int(sys.argv[1]),[],transcript_from_json(json.dumps(value['transcript'])),
+db.mark_done(int(sys.argv[1]),[],offline_lyric_fixture(transcript_from_json(json.dumps(value['transcript']))),
     pitch_to_json(pitch_from_json(json.dumps(value['pitch']))))
 `;
 

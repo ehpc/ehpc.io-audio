@@ -519,3 +519,25 @@ it("does not increment opens when switching workspace and profile", async () => 
   await userEvent.click(screen.getByRole("button", { name: "Workspace", exact: true }));
   expect(api.recordSongOpen).not.toHaveBeenCalled();
 });
+
+it("automatically refreshes flagged saved lyrics once without removing current audio", async () => {
+  const request = Promise.withResolvers<SubmitResult>();
+  vi.mocked(api.submitJob).mockReturnValueOnce(request.promise);
+  const old = work(101, "Harbor song", {
+    lyrics_need_verification: true,
+    options: { ...work(101, "Harbor song").options, extract_lyrics: true },
+    transcript: { segments: [], sections: [], language: "en", status: "recognized",
+      timestamp_reference: "original", structure_model: null, presentation_lines: [],
+      timestamped_text: "[00:01] Silver night\n" },
+  });
+  vi.mocked(api.getJob).mockImplementation(async id => id === 101 ? old : work(id, "Harbor song"));
+  render(() => <App />);
+  const history = await screen.findByRole("region", { name: "History" });
+  await userEvent.click(within(history).getByRole("button", { name: "Harbor song", exact: true }));
+  await waitFor(() => expect(api.submitJob).toHaveBeenCalledExactlyOnceWith({ options: old.options }, 1));
+  expect(document.querySelector("audio")?.getAttribute("src")).toBeTruthy();
+  expect(screen.getByText("Checking lyric sources in the background. Current audio remains available.")).toBeVisible();
+  request.resolve({ song_id: 1, work_id: 103, status: "queued", position: 1, progress });
+  await waitFor(() => expect(api.subscribeToJob).toHaveBeenCalledWith(103, expect.any(Function), expect.any(Function)));
+  expect(api.submitJob).toHaveBeenCalledTimes(1);
+});

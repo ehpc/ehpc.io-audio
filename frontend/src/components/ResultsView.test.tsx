@@ -30,6 +30,41 @@ beforeEach(() => {
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
   vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
 });
+it("preloads the karaoke owner only, leaving original and stems idle", async () => {
+  const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+  render(() => <ResultsView detail={song} onReset={vi.fn()} refreshToken={0} onStaleDetail={vi.fn()} />);
+  const karaoke = await screen.findByRole("region", { name: "Karaoke with pitches" });
+  const primary = karaoke.querySelector<HTMLAudioElement>("audio")!;
+  expect(primary).toHaveAttribute("preload", "auto");
+  expect(primary.paused).toBe(true);
+  const auxiliary = document.querySelectorAll<HTMLAudioElement>("#song-audio audio");
+  expect(auxiliary).toHaveLength(3);
+  auxiliary.forEach(audio => expect(audio).toHaveAttribute("preload", "none"));
+  expect(play).not.toHaveBeenCalled();
+});
+
+it("preloads audio-only primary and releases it when navigating to another song", () => {
+  const first: SongDetail = { ...song, variants: song.variants.map(item => ({ ...item, karaoke_work_id: null, karaoke_revision: null })) };
+  const [detail, setDetail] = createSignal(first);
+  render(() => <ResultsView detail={detail()} onReset={vi.fn()} refreshToken={0} onStaleDetail={vi.fn()} />);
+  const original = document.querySelector<HTMLAudioElement>('#song-audio audio[src*="/original"]')!;
+  expect(original).toHaveAttribute("preload", "auto");
+  expect(original.paused).toBe(true);
+  document.querySelectorAll<HTMLAudioElement>('#song-audio audio[src*="/results/"]').forEach(audio =>
+    expect(audio).toHaveAttribute("preload", "none"));
+  setDetail({ ...first, summary: { ...first.summary, id: 2, original_work_id: 5 } });
+  expect(original).not.toHaveAttribute("src");
+  expect(document.querySelector('#song-audio audio[src*="/jobs/5/original"]')).toHaveAttribute("preload", "auto");
+});
+
+it("preloads a full-song output when neither karaoke nor original is available", () => {
+  const detail: SongDetail = { ...song, summary: { ...song.summary, has_original: false, original_work_id: null },
+    variants: [variant(0, [output("vocals", 10, "v10"), output("song", 11, "s11")])] };
+  render(() => <ResultsView detail={detail} onReset={vi.fn()} refreshToken={0} onStaleDetail={vi.fn()} />);
+  expect(document.querySelector('#song-audio audio[src*="/results/song"]')).toHaveAttribute("preload", "auto");
+  expect(document.querySelector('#song-audio audio[src*="/results/vocals"]')).toHaveAttribute("preload", "none");
+});
+
 
 it("keeps version selectors available while a work is pending or failed", async () => {
   const pending = Promise.withResolvers<api.JobDTO>();
@@ -81,6 +116,53 @@ it("keeps an explicitly chosen pitched-lyrics version when karaoke changes indep
   fireEvent.change(karaoke, { target: { value: "0:100" } });
   expect(pitched).toHaveValue("2:100");
   expect(screen.getByRole("region", { name: "Aligned pitch and lyric text" }).textContent).toBe("  B♭4\n[00:01] 二\n");
+});
+
+it("seeks the karaoke work matching the pitched lyrics version, not the lyrics work", async () => {
+  const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+  const detail: SongDetail = { ...song, variants: [
+    song.variants[0],
+    { ...song.variants[1], pitched_lyrics_work_id: 12, pitched_lyrics_revision: "k12" },
+  ] };
+  render(() => <ResultsView detail={detail} onReset={vi.fn()} refreshToken={0} onStaleDetail={vi.fn()} />);
+  const scroll = vi.fn();
+  document.querySelector<HTMLElement>("#song-karaoke")!.scrollIntoView = scroll;
+  const timestamp = await screen.findByRole("button", { name: "[00:01] — go to karaoke" });
+  fireEvent.click(timestamp);
+  await vi.waitFor(() => expect(screen.getByRole("combobox", { name: "Karaoke version" })).toHaveValue("2:100"));
+  await vi.waitFor(() => expect(document.querySelector<HTMLAudioElement>(".pitch-view audio:not([hidden])")?.currentTime).toBe(1));
+  expect(document.activeElement?.id).toBe("song-karaoke");
+  expect(play).not.toHaveBeenCalled();
+  expect(scroll).toHaveBeenCalled();
+});
+
+it("does not replay a lyric seek into a regenerated karaoke revision", async () => {
+  const first: SongDetail = { ...song, variants: [
+    { ...song.variants[0], pitched_lyrics_work_id: 12, pitched_lyrics_revision: "k12" },
+  ] };
+  const [detail, setDetail] = createSignal(first);
+  render(() => <ResultsView detail={detail()} onReset={vi.fn()} refreshToken={0} onStaleDetail={vi.fn()} />);
+  document.querySelector<HTMLElement>("#song-karaoke")!.scrollIntoView = vi.fn();
+  fireEvent.click(await screen.findByRole("button", { name: "[00:01] — go to karaoke" }));
+  await vi.waitFor(() => expect(document.querySelector<HTMLAudioElement>(".pitch-view audio")?.currentTime).toBe(1));
+  revisions.set(12, "new");
+  setDetail({ ...first, variants: [{ ...first.variants[0], karaoke_revision: "new" }] });
+  await vi.waitFor(() => expect(document.querySelector<HTMLAudioElement>(".pitch-view audio")?.currentTime).toBe(0));
+});
+
+it("reports a visible flagged lyrics work even when the latest work is audio-only", async () => {
+  const load = vi.mocked(api.getJob).getMockImplementation()!;
+  vi.mocked(api.getJob)
+    .mockImplementationOnce(id => load(id))
+    .mockImplementationOnce(async id => ({ ...await load(id), lyrics_need_verification: true }));
+  const detail: SongDetail = { ...song, summary: { ...song.summary, latest_work_id: 99 }, variants: [
+    { ...song.variants[0], lyrics_work_id: 22, lyrics_revision: "k22" },
+  ] };
+  const notify = vi.fn();
+  render(() => <ResultsView detail={detail} onReset={vi.fn()} refreshToken={0} onStaleDetail={vi.fn()} onVerificationNeeded={notify} />);
+  await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(1));
+  expect(notify.mock.calls[0][0].id).toBe(22);
+  expect(document.querySelector<HTMLAudioElement>(".pitch-view audio")).toHaveAttribute("src", expect.stringContaining("/jobs/4/original"));
 });
 
 it("shows the actual remaining version when the selected stem variant disappears", () => {

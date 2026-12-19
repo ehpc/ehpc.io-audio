@@ -25,6 +25,7 @@ interface PitchViewProps {
   outputs: SongOutputRef[];
   originalWorkId: number | null;
   originalReference?: boolean;
+  lyricSeek?: { token: number; seconds: number };
 }
 
 const ROW_HEIGHT = 24;
@@ -113,6 +114,9 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
   const [trackLabel, setTrackLabel] = createSignal(analysis().tracks[0]?.label ?? "");
   const [zoom, setZoom] = createSignal(100);
   const [position, setPosition] = createSignal(0);
+  const [loop, setLoop] = createSignal<{ start: number; end: number } | null>(null);
+  const [loopDraft, setLoopDraft] = createSignal<{ start: number; end: number } | null>(null);
+  let keyboardLoopAnchor: number | undefined;
   const [selectedNote, setSelectedNote] = createSignal<PitchNoteDTO | null>(null);
   const [selectedWord, setSelectedWord] = createSignal<number | null>(null);
   const [follow, setFollow] = createSignal(true);
@@ -205,7 +209,7 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
     returnedToPlayhead = false;
     scrollSettled = false;
     cancelSettling();
-    followVerticalPitch(position());
+    if (audio && !audio.paused) followVerticalPitch(position());
   };
   const settleLegacyScroll = () => {
     if (!viewport || hasNativeScrollEnd() || gestureActive() || !userScroll) return;
@@ -268,15 +272,7 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
     userScrolled = true;
     if (top !== previousTop) {
       cancelVerticalFollow();
-      const active = notes().filter(note => note.start_s <= position() && position() < note.end_s);
-      if (active.length) {
-        const bottom = viewport.clientHeight - (hasWordLane() ? 64 : 0) - (lyricLines().length ? 64 : 0);
-        const visible = active.some(note => {
-          const y = 32 + (rows()[0] - Math.round(note.midi)) * ROW_HEIGHT - top;
-          return y < bottom && y + ROW_HEIGHT > 32;
-        });
-        setVerticalBrowsing(!visible);
-      }
+      setVerticalBrowsing(true);
     }
     scrollSettled = false;
     if (left !== previousLeft) {
@@ -305,6 +301,8 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
     const frame = () => {
       playbackFrame = undefined;
       if (audio.paused || audio.ended || audio.error) return;
+      const range = loop();
+      if (range && audio.currentTime >= Math.min(toAudioTime(range.end), mediaLimit())) seek(range.start);
       updatePosition();
       timingAudio?.tick();
       playbackFrame = requestAnimationFrame(frame);
@@ -432,6 +430,12 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
     });
   });
   const track = createMemo(() => analysis().tracks.find(item => item.label === trackLabel()) ?? analysis().tracks[0]);
+  const vocalTrack = createMemo(() => {
+    const tracks = analysis().tracks.filter(item => /vocals|^(lead|backing|female|male)$/i.test(item.label));
+    const usable = (item: typeof tracks[number]) => item.notes.length > 0 ||
+      (item.contour?.some(point => point.confidence >= 0.5 && point.frequency_hz !== null && point.frequency_hz > 0 && Number.isFinite(point.frequency_hz)) ?? false);
+    return tracks.find(item => item.label === "vocals" && usable(item)) ?? tracks.find(usable);
+  });
   const trackIndex = createMemo(() => analysis().tracks.indexOf(track()!));
   const sourceNotes = () => track()?.notes ?? [];
   const allSourceNotes = createMemo(() => analysis().tracks.flatMap(item => item.notes));
@@ -483,11 +487,11 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
     ? (analysis().tracks.find(item => item.label === "bass")?.notes ?? []).map(note => shiftReferenceNote(note, referenceShift(), activeKey())) : []);
   const rows = createMemo(() => {
     let minimum = Infinity, maximum = -Infinity;
-    for (const note of [...sourceNotes(), ...(reference() === "bass" || reference() === "bass-vocals" ? analysis().tracks.find(item => item.label === "bass")?.notes ?? [] : [])]) {
+    for (const note of [...sourceNotes(), ...(vocalTrack()?.notes ?? []), ...(reference() === "bass" || reference() === "bass-vocals" ? analysis().tracks.find(item => item.label === "bass")?.notes ?? [] : [])]) {
       minimum = Math.min(minimum, Math.round(note.midi));
       maximum = Math.max(maximum, Math.round(note.midi));
     }
-    for (const point of track()?.contour ?? []) {
+    for (const point of [...(track()?.contour ?? []), ...(vocalTrack() !== track() ? vocalTrack()?.contour ?? [] : [])]) {
       if (point.frequency_hz !== null && point.frequency_hz > 0) {
         const midi = Math.round(69 + 12 * Math.log2(point.frequency_hz / 440));
         minimum = Math.min(minimum, midi);
@@ -589,7 +593,6 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
     setReference(candidate.label);
     setSelectedNote(null);
     dismissTooltip();
-    setVerticalBrowsing(false);
     if (candidate.learningEntry) setLearningLoading(false);
     syncMediaDuration();
     internalSeekTime = null;
@@ -729,6 +732,9 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
   const openTiming = (trigger: HTMLButtonElement) => {
     if (!hasOutput("instruments") || (!hasOutput("vocals") && !hasVocals()) || timingLines().length === 0 || !audio) return;
     if (karaokeFullscreen() === "timing") return;
+    setLoop(null);
+    setLoopDraft(null);
+    keyboardLoopAnchor = undefined;
     stopTiming();
     fullscreenReturnFocus = trigger;
     timingWantsPlay = !audio.paused || Boolean(pending?.wasPlaying);
@@ -761,6 +767,9 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
   };
   const openLearning = (trigger: HTMLButtonElement) => {
     if (!hasOutput("instruments") || !audio) return;
+    setLoop(null);
+    setLoopDraft(null);
+    keyboardLoopAnchor = undefined;
     fullscreenReturnFocus = trigger;
     setLearningHint("full");
     if (reference() !== "instruments" || pending) {
@@ -802,6 +811,17 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
     const limit = mediaLimit();
     seek(fromAudioTime(Math.max(0, Math.min(limit, seconds))), fromAudioTime(limit));
   };
+  let consumedLyricSeek = 0;
+  createEffect(() => {
+    const request = props.lyricSeek;
+    if (!request || request.token === consumedLyricSeek) return;
+    consumedLyricSeek = request.token;
+    cancelReference(false);
+    setLoop(null);
+    setLoopDraft(null);
+    keyboardLoopAnchor = undefined;
+    seek(request.seconds, Math.min(analysis().duration_s, fromAudioTime(mediaLimit())));
+  });
   const skipMedia = (seconds: number) => seekMedia((audio?.currentTime ?? toAudioTime(position())) + seconds);
   const resumeFollow = () => {
     cancelSettling();
@@ -823,15 +843,17 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
     followVerticalPitch(current);
     viewport.focus();
   };
-  let rulerGesture: { x: number; y: number; scrollLeft: number; moved: boolean } | undefined;
+  let rulerGesture: { pointer: number; x: number; y: number; start: number; moved: boolean } | undefined;
+  let suppressRulerClick = false;
+  const rulerTime = (clientX: number, ruler: HTMLDivElement) =>
+    Math.max(0, Math.min(analysis().duration_s, fromAudioTime(mediaLimit()),
+      (clientX - ruler.getBoundingClientRect().left - AXIS_WIDTH) / zoom()));
   const seekRuler = (event: MouseEvent & { currentTarget: HTMLDivElement }) => {
-    const gesture = rulerGesture;
-    rulerGesture = undefined;
-    if (gesture && (gesture.moved || Math.abs(event.clientX - gesture.x) > 8
-      || Math.abs(event.clientY - gesture.y) > 8 || viewport.scrollLeft !== gesture.scrollLeft)) return;
-    // The ruler's rect moves with horizontal scrolling; the sticky note axis does not.
+    if (suppressRulerClick) { suppressRulerClick = false; return; }
     if (event.clientX < viewport.getBoundingClientRect().left + viewport.clientLeft + AXIS_WIDTH) return;
-    seek((event.clientX - event.currentTarget.getBoundingClientRect().left - AXIS_WIDTH) / zoom());
+    setLoop(null);
+    keyboardLoopAnchor = undefined;
+    seek(rulerTime(event.clientX, event.currentTarget));
   };
   const togglePlayback = () => {
     if (!referenceUrl() || learningBlocked()) return;
@@ -882,6 +904,14 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
   };
   const seekRulerKey = (event: KeyboardEvent) => {
     if (togglePlaybackKey(event)) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      setLoop(null);
+      setLoopDraft(null);
+      keyboardLoopAnchor = undefined;
+      return;
+    }
     const next = event.key === "Home" ? 0 : event.key === "End" ? analysis().duration_s
       : event.key === "ArrowRight" || event.key === "ArrowUp" ? position() + 1
         : event.key === "ArrowLeft" || event.key === "ArrowDown" ? position() - 1
@@ -889,7 +919,16 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
     if (next === null) return;
     event.preventDefault();
     event.stopPropagation();
-    seek(next);
+    if (event.shiftKey) {
+      keyboardLoopAnchor ??= position();
+      const end = Math.max(0, Math.min(analysis().duration_s, fromAudioTime(mediaLimit()), next));
+      const start = Math.min(keyboardLoopAnchor, end);
+      setLoop(start < Math.max(keyboardLoopAnchor, end) ? { start, end: Math.max(keyboardLoopAnchor, end) } : null);
+      seek(end);
+    } else {
+      keyboardLoopAnchor = undefined;
+      seek(next);
+    }
   };
   const selectNote = (note: PitchNoteDTO) => {
     setSelectedNote(note);
@@ -918,19 +957,20 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
     setSelectedNote(null);
     setSelectedWord(null);
   });
+  let initialRegisterCentered = false;
   createEffect(() => {
-    // Center on the source register on track changes, not each display shift:
-    // transposition must move reference notes within the viewport.
-    const bass = reference() === "bass" || reference() === "bass-vocals"
-      ? analysis().tracks.find(item => item.label === "bass")?.notes ?? [] : [];
-    const pitches = (bass.length ? bass : sourceNotes()).map(note => note.midi);
+    if (initialRegisterCentered) return;
+    // Center on the vocal register even when an instrumental track is selected.
+    const target = vocalTrack() ?? track();
+    const pitches = (target?.notes ?? []).map(note => note.midi);
     if (!pitches.length) {
-      for (const point of track()?.contour ?? []) {
-        if (point.frequency_hz !== null && point.frequency_hz > 0) pitches.push(69 + 12 * Math.log2(point.frequency_hz / 440));
+      for (const point of target?.contour ?? []) {
+        if (point.confidence >= 0.5 && point.frequency_hz !== null && point.frequency_hz > 0 && Number.isFinite(point.frequency_hz)) pitches.push(69 + 12 * Math.log2(point.frequency_hz / 440));
       }
     }
     pitches.sort((left, right) => left - right);
-    if (!viewport || pitches.length === 0) return;
+    if (!viewport || pitches.length === 0 || untrack(() => browsing() || verticalBrowsing() || gestureActive())) return;
+    initialRegisterCentered = true;
     const middle = pitches[Math.floor(pitches.length / 2)];
     const rowCenter = 32 + (rows()[0] - middle + 0.5) * ROW_HEIGHT;
     const availableHeight = viewport.clientHeight - (hasWordLane() ? 64 : 0) - (lyricLines().length ? 64 : 0);
@@ -939,8 +979,27 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
   const followVerticalPitch = (time: number) => {
     if (!viewport || !follow() || browsing() || verticalBrowsing() || gestureActive() || (userScroll && userScrolled)) return;
     const active: number[] = [];
-    for (const note of bassNotes().length ? bassNotes() : notes()) {
-      if (note.start_s <= time && time < note.end_s) active.push(Math.round(note.midi));
+    const vocal = vocalTrack();
+    if (vocal?.contour?.length) {
+      const samples = vocal.contour;
+      let low = 0, high = samples.length;
+      while (low < high) {
+        const middle = (low + high) >>> 1;
+        if (samples[middle].time_s < time) low = middle + 1;
+        else high = middle;
+      }
+      const before = samples[low - 1], after = samples[low];
+      const point = !before ? after : !after ? before : time - before.time_s <= after.time_s - time ? before : after;
+      if (point && Math.abs(point.time_s - time) <= 0.1 && point.confidence >= 0.5 &&
+          point.frequency_hz !== null && point.frequency_hz > 0 && Number.isFinite(point.frequency_hz)) {
+        active.push(69 + 12 * Math.log2(point.frequency_hz / 440) + referenceShift());
+      }
+    }
+    if (!active.length) {
+      const targetNotes = vocal ? vocal.notes : bassNotes().length ? bassNotes() : notes();
+      for (const note of targetNotes) {
+        if (note.start_s <= time && time < note.end_s) active.push(Math.round(note.midi + (vocal ? referenceShift() : 0)));
+      }
     }
     if (!active.length) { cancelVerticalFollow(); return; }
     const usable = Math.max(0, viewport.clientHeight - 32 - (hasWordLane() ? 64 : 0) - (lyricLines().length ? 64 : 0));
@@ -1113,6 +1172,11 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
       <Show when={analysis().word_alignment && analysis().words.length === 0}>
         <p class="text-sm text-muted-foreground">No sung words were recognized; pitch notes remain available.</p>
       </Show>
+      <p class="pitch-loop-help">Drag on the time ruler to loop a range; click it to clear the loop and seek. On the focused ruler, hold Shift and use the arrow keys to select, or press Escape to clear.</p>
+      <Show when={loop()}>{range => <div class="pitch-loop-status" role="status">
+        Loop: {timeLabel(range().start)}–{timeLabel(range().end)} output time
+        <button type="button" onClick={() => { setLoop(null); keyboardLoopAnchor = undefined; }}>Clear loop</button>
+      </div>}</Show>
       <Show when={notes().length > 0 || bassNotes().length > 0 || (track()?.contour?.length ?? 0) > 0} fallback={<p role="status" class="text-sm text-muted-foreground">No confident voiced notes detected in this stem.</p>}>
         <div ref={viewport} class="pitch-viewport" tabIndex={0} role="region" aria-label="Scrollable vocal melody timeline" aria-keyshortcuts="Space"
           onScroll={onTimelineScroll}
@@ -1138,21 +1202,54 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
           }}>
           <div class="pitch-canvas" style={{ width: `${width() + AXIS_WIDTH}px` }}>
             <div class="pitch-ruler" style={{ width: `${width() + AXIS_WIDTH}px` }}
-              role="slider" tabIndex={0} aria-label="Pitch timeline position" aria-orientation="horizontal" aria-keyshortcuts="Space"
+              role="slider" tabIndex={0} aria-label="Pitch timeline position" aria-orientation="horizontal" aria-keyshortcuts="Space Escape Shift+ArrowLeft Shift+ArrowRight"
               aria-valuemin={0} aria-valuemax={analysis().duration_s} aria-valuenow={position()}
               aria-valuetext={`${timeLabel(position())} output time`}
               onClick={seekRuler} onKeyDown={seekRulerKey}
               onPointerDown={event => {
-                rulerGesture = { x: event.clientX, y: event.clientY, scrollLeft: viewport.scrollLeft, moved: event.button !== 0 };
+                suppressRulerClick = false;
+                if (event.button !== 0 || event.clientX < viewport.getBoundingClientRect().left + viewport.clientLeft + AXIS_WIDTH) return;
+                event.stopPropagation();
+                rulerGesture = { pointer: event.pointerId, x: event.clientX, y: event.clientY, start: rulerTime(event.clientX, event.currentTarget), moved: false };
+                event.currentTarget.setPointerCapture?.(event.pointerId);
               }}
               onPointerMove={event => {
-                if (rulerGesture && (Math.abs(event.clientX - rulerGesture.x) > 8 || Math.abs(event.clientY - rulerGesture.y) > 8)) rulerGesture.moved = true;
+                const gesture = rulerGesture;
+                if (!gesture || event.pointerId !== gesture.pointer) return;
+                if (Math.abs(event.clientX - gesture.x) > 8 || Math.abs(event.clientY - gesture.y) > 8) gesture.moved = true;
+                if (gesture.moved) {
+                  const end = rulerTime(event.clientX, event.currentTarget);
+                  setLoopDraft({ start: Math.min(gesture.start, end), end: Math.max(gesture.start, end) });
+                }
               }}
-              onPointerCancel={() => { if (rulerGesture) rulerGesture.moved = true; }}>
+              onPointerUp={event => {
+                const gesture = rulerGesture;
+                if (!gesture || event.pointerId !== gesture.pointer) return;
+                rulerGesture = undefined;
+                if (gesture.moved) {
+                  const end = rulerTime(event.clientX, event.currentTarget);
+                  const start = Math.min(gesture.start, end);
+                  setLoop(start < Math.max(gesture.start, end) ? { start, end: Math.max(gesture.start, end) } : null);
+                  keyboardLoopAnchor = undefined;
+                  suppressRulerClick = true;
+                }
+                setLoopDraft(null);
+              }}
+              onPointerCancel={event => {
+                if (rulerGesture?.pointer !== event.pointerId) return;
+                rulerGesture = undefined;
+                setLoopDraft(null);
+                suppressRulerClick = true;
+              }}>
               <span class="pitch-axis-corner">Note</span>
               <For each={ticks()}>{tick => <span style={{ left: `${AXIS_WIDTH + tick.seconds * zoom()}px` }}>{tick.label}</span>}</For>
             </div>
             <div class="pitch-notes" style={{ height: `${pitchHeight()}px` }}>
+              <Show when={loopDraft() ?? loop()}>{range => <div class="pitch-loop-overlay" aria-hidden="true"
+                style={{ left: `${AXIS_WIDTH + range().start * zoom()}px`, width: `${(range().end - range().start) * zoom()}px` }}>
+                <span class="pitch-loop-marker pitch-loop-start">Start {timeLabel(range().start)}</span>
+                <span class="pitch-loop-marker pitch-loop-end">End {timeLabel(range().end)}</span>
+              </div>}</Show>
               <div class="pitch-axis" style={{ height: `${pitchHeight()}px` }}>
                 <For each={rows()}>{midi => <div classList={{ "pitch-black-key": NOTE_NAMES[((midi % 12) + 12) % 12].includes("#") }} style={{ height: `${ROW_HEIGHT}px` }}>{noteName(midi, activeKey())}</div>}</For>
               </div>
@@ -1297,7 +1394,7 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
         <For each={[0, 1]}>{index => <Show when={sources[index][0]()} keyed>{source =>
           <audio ref={element => { slots[index] = element; if (index === 0 && !audio) audio = element; }}
             aria-label={`Pitch reference: ${referenceLabel()}`} controls={activeSlot() === index}
-            hidden={activeSlot() !== index} preload={activeSlot() === index ? "none" : "auto"}
+            hidden={activeSlot() !== index} preload="auto"
             style={{ display: activeSlot() === index ? "block" : "none" }} class="w-full" src={source.url}
             onSeeking={event => {
               if (event.currentTarget !== audio) return;
@@ -1316,7 +1413,17 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
             onPlaying={event => { if (event.currentTarget === audio) { mediaAdvancing = true; setPlaybackLoading(false); } }}
             onWaiting={event => { if (event.currentTarget === audio) { mediaAdvancing = false; if (!audio.paused) setPlaybackLoading(true); trace.break(); } }}
             onPause={event => { if (event.currentTarget === audio) { playAttempt++; setPlaybackLoading(false); setTimingStarting(false); cancelVerticalFollow(); stopPlaybackClock(); } }}
-            onEnded={event => { if (event.currentTarget === audio) { playAttempt++; setPlaybackLoading(false); setTimingStarting(false); cancelVerticalFollow(); stopPlaybackClock(); } }}
+            onEnded={event => {
+              if (event.currentTarget !== audio) return;
+              const range = loop();
+              if (range) {
+                const player = audio;
+                seek(range.start);
+                void player.play().catch(error => {
+                  if (audio === player) setPlaybackError(error instanceof Error ? error.message : "Playback could not be resumed.");
+                });
+              } else { playAttempt++; setPlaybackLoading(false); setTimingStarting(false); cancelVerticalFollow(); stopPlaybackClock(); }
+            }}
             onEmptied={event => { if (event.currentTarget === audio) { playAttempt++; setPlaybackLoading(false); setTimingStarting(false); cancelVerticalFollow(); stopPlaybackClock(); } }}
             onError={event => {
               if (event.currentTarget !== slots[index]) return;
@@ -1351,7 +1458,7 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
 // recovery and inspection state local to one job, not one component lifetime.
 const PitchView: Component<PitchViewProps> = (props) => (
   <For each={[`${props.job.id}:${props.job.result_revision ?? "legacy"}:${Boolean(props.originalReference)}`]}>
-    {() => <LyricDisplayProvider job={props.job}><PitchTimeline job={props.job} outputs={props.outputs} originalWorkId={props.originalWorkId} originalReference={props.originalReference} /></LyricDisplayProvider>}
+    {() => <LyricDisplayProvider job={props.job}><PitchTimeline job={props.job} outputs={props.outputs} originalWorkId={props.originalWorkId} originalReference={props.originalReference} lyricSeek={props.lyricSeek} /></LyricDisplayProvider>}
   </For>
 );
 

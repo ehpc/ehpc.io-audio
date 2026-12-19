@@ -6,8 +6,9 @@ import OutputIcon from "~/components/OutputIcon";
 import CopyLyricsButton from "~/components/CopyLyricsButton";
 import LyricDisplayControls from "~/components/LyricDisplayControls";
 import { LyricDisplayProvider, useLyricDisplay } from "~/lib/lyricDisplay";
+import LyricTimestampText from "~/components/LyricTimestampText";
 
-const TranscriptView: Component<{ job: JobDTO; compact?: boolean }> = (props) => {
+const TranscriptView: Component<{ job: JobDTO; compact?: boolean; onSeek?: (seconds: number) => void }> = (props) => {
   const transcript = () => props.job.transcript;
   const display = useLyricDisplay(() => props.job);
   const content = () => (
@@ -17,7 +18,7 @@ const TranscriptView: Component<{ job: JobDTO; compact?: boolean }> = (props) =>
         <p class="text-sm text-muted-foreground">No speech was recognized.</p>
       </Show>
       <Show when={transcript()?.timestamped_text}>
-        <pre aria-label="Timestamped lyrics" class="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted p-3 font-mono text-sm leading-relaxed">{display.transcriptText()}</pre>
+        <pre aria-label="Timestamped lyrics" class="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted p-3 font-mono text-sm leading-relaxed"><LyricTimestampText text={display.transcriptText()} onSeek={props.onSeek} /></pre>
       </Show>
       <Show when={transcript()}>
         <details>
@@ -40,6 +41,15 @@ const TranscriptView: Component<{ job: JobDTO; compact?: boolean }> = (props) =>
               {" "}The original provider record and independent recognition are retained; corrected words require fresh alignment.
             </p>
           )}</Show>
+          <Show when={review().source_verification}>{verification => (
+            <div class="space-y-1 text-xs text-muted-foreground">
+              <p>Automatic source check: {verification().status}. {verification().reason}</p>
+              <p>Extractive evidence via {verification().model}; websites can repeat the same mistake. Changed words require a positive audio comparison against the original provider wording.</p>
+              <For each={verification().sources}>{source => (
+                <a href={source.url} target="_blank" rel="noopener noreferrer" class="block break-words text-primary underline">{source.title}</a>
+              )}</For>
+            </div>
+          )}</Show>
           <Show when={review().agreement !== null}>
             <p class="text-xs text-muted-foreground">Ordered full-text agreement: {Math.round((review().agreement ?? 0) * 100)}%.</p>
           </Show>
@@ -52,11 +62,14 @@ const TranscriptView: Component<{ job: JobDTO; compact?: boolean }> = (props) =>
           <Show when={(review().lines?.length ?? 0) > 0}>
             <details>
               <summary class="flex min-h-11 cursor-pointer items-center text-sm font-medium text-primary">Canonical reference order and audio support</summary>
-              <p class="text-xs text-muted-foreground">Canonical text comes from the matched provider or an explicitly reviewed correction, not proof of every word. Independent recognized variants/adlibs remain in provenance. Provider line priors are not measured word times.</p>
+              <p class="text-xs text-muted-foreground">Canonical text comes from the matched provider, a reviewed correction, or a source-backed candidate accepted by acoustic comparison. Unresolved conflicts remain explicitly unverified. Provider line priors are not measured word times.</p>
               <ol class="list-inside list-decimal space-y-2 text-sm">
                 <For each={review().lines}>{line => (
                   <li class="rounded border border-border p-2">
                     <span>{line.text}</span>
+                    <Show when={line.verification_status}><p class="text-xs text-muted-foreground">Source verification: {line.verification_status}.</p></Show>
+                    <Show when={line.provider_text && line.provider_text !== line.text}><p class="text-xs text-muted-foreground">Original provider wording (preserved): {line.provider_text}.</p></Show>
+                    <Show when={line.proposed_text && line.proposed_text !== line.text}><p class="text-xs text-muted-foreground">Unresolved source alternative: {line.proposed_text}. Not accepted as a correction.</p></Show>
                     <p class="text-xs text-muted-foreground">
                       {line.status === "aligned" ? `Reference-aligned · ${line.start_s?.toFixed(2)}–${line.end_s?.toFixed(2)}s (original clock)` : "??:??"}
                       {` · ${Math.round(line.support * 100)}% local word agreement`}

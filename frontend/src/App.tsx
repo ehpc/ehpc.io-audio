@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, onCleanup, onMount, Show, type Component } from "solid-js";
 import * as Dialog from "@kobalte/core/dialog";
 import type { JobDTO, LibrarySort, SongDetail, SongSummary } from "./api";
-import { getCurrentSong, getJob, getSong, jobLabel, listSongs, recordSongOpen, retryJob, subscribeToJob } from "./api";
+import { getCurrentSong, getJob, getSong, jobLabel, listSongs, recordSongOpen, retryJob, submitJob, subscribeToJob } from "./api";
 import SubmitForm from "./components/SubmitForm";
 import QueueStatus from "./components/QueueStatus";
 import JobStatusDock from "./components/JobStatusDock";
@@ -240,6 +240,27 @@ const App: Component = () => {
     });
     subscriptions.set(workId, () => { valid = false; close(); });
   };
+  const sourceRefreshes = new Set<string>();
+  const refreshLyricSources = (current: JobDTO) => {
+    const songId = selectedId();
+    const summary = detail()?.summary;
+    if (!current.lyrics_need_verification || current.status !== "done" || songId === null ||
+      current.song_id !== songId || summary?.id !== songId || summary.active_work_ids.length > 0) return;
+    const key = `${songId}:${current.id}:${current.result_revision ?? "legacy"}`;
+    if (sourceRefreshes.has(key)) return;
+    sourceRefreshes.add(key);
+    setSubmissionNotice("Checking lyric sources in the background. Current audio remains available.");
+    void submitJob({ options: current.options }, songId).then(result => {
+      if (result.work_id !== null) watchWork(result.work_id, result.song_id);
+      if (selectedId() === songId) void refreshSelectedSong(songId);
+      void refreshHistory();
+    }).catch(error => {
+      if (selectedId() === songId) setSelectedJobRefreshError(
+        `Could not refresh lyric verification. ${error instanceof Error ? error.message : ""}`,
+      );
+    });
+  };
+  createEffect(() => { const current = job(); if (current) refreshLyricSources(current); });
   let initialLibrarySort = true;
   createEffect(() => {
     librarySort();
@@ -516,7 +537,7 @@ const App: Component = () => {
             <QueueStatus job={job()!} />
           </Show>
           <Show when={detail()}>{song =>
-            <ResultsView detail={song()} onReset={onReset} scrollRequest={historyScrollRequest()} refreshToken={resultsRefreshToken()} onStaleDetail={id => { if (selectedId() === id) void refreshSelectedSong(id); }} />
+            <ResultsView detail={song()} onReset={onReset} scrollRequest={historyScrollRequest()} refreshToken={resultsRefreshToken()} onVerificationNeeded={refreshLyricSources} onStaleDetail={id => { if (selectedId() === id) void refreshSelectedSong(id); }} />
           }</Show>
           <Show when={job()?.status === "failed"}>
             <section role="alert">

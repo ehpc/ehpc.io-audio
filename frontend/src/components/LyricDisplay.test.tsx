@@ -169,3 +169,33 @@ describe("language-appropriate lyric alternatives", () => {
     expect(api.prepareLyricView).toHaveBeenCalledTimes(2);
   });
 });
+
+it("keeps unchecked historical lyrics visibly unverified in every lyric frame", () => {
+  const work = fixture("en", "Silver night");
+  render(() => <><TranscriptView job={work} /><PitchedLyricsView job={work} /></>);
+  const notices = screen.getAllByRole("note", { name: "Lyric source verification" });
+  expect(notices).toHaveLength(2);
+  for (const notice of notices) expect(notice).toHaveTextContent("have not been independently source-checked");
+  expect(screen.getByLabelText("Timestamped lyrics")).toHaveTextContent("Silver night");
+});
+
+it("shows unresolved source alternatives and never calls a source outage verified", () => {
+  const work = fixture("en", "Silver night");
+  work.transcript!.reference = {
+    status: "partial", reason: "Synthetic comparison", provider: "Synthetic",
+    source_url: null, record_id: null, artist: "Test", title: "Song", album: null,
+    duration_s: 4, agreement: null, corrections: [], original_segments: [], original_words: [],
+    lines: [{ text: "Silver night", status: "unconfirmed", support: 0, start_s: null, end_s: null,
+      reason: "Acoustic evidence is insufficient", unconfirmed_words: ["night"], recognized_variant: null,
+      proposed_text: "Silver light", verification_status: "conflict" }],
+    source_verification: { status: "unavailable", reason: "Source provider is offline.",
+      model: "openai/gpt-5.4-mini", policy: "synthetic-policy", sources: [] },
+    source_verification_expires_at: Date.now() / 1000 + 600,
+  };
+  render(() => <TranscriptView job={work} />);
+  expect(screen.getByRole("note", { name: "Lyric source verification" })).toHaveTextContent("unavailable");
+  expect(screen.getByLabelText("Timestamped lyrics")).toHaveTextContent("Silver night");
+  fireEvent.click(screen.getByText("Online alignment and raw recognition details", { exact: true }));
+  fireEvent.click(screen.getByText("Canonical reference order and audio support", { exact: true }));
+  expect(screen.getByText("Unresolved source alternative: Silver light. Not accepted as a correction.")).toBeVisible();
+});

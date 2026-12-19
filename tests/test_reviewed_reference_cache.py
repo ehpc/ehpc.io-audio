@@ -1,23 +1,30 @@
-"""Unreviewed songs keep reusable transcripts when review provenance is added."""
+"""Current source evidence reuses alignment without retaining stale check dates."""
 
 import json
-from dataclasses import asdict
+from dataclasses import asdict, replace
 
 from audio_samples import tone_wav
 from inference_fixture import fixture_manifest
 
 from separator import processing
 from separator.artifact_cache import cache_key, digest
+from separator.lyric_sources import SourceLookup
 from separator.lyrics import Transcript, TranscriptWord
 from separator.lyrics_reference import ReferenceLookup, ReferenceReview
 
 
-def test_unreviewed_song_reuses_pre_review_transcript_without_model_calls(
+def test_same_source_evidence_refreshes_expiry_without_repeating_alignment(
     tmp_path, monkeypatch
 ):
     source = tone_wav((220,), 1)
     manifest = fixture_manifest(tmp_path / "producer")
-    review = ReferenceReview("skipped", "No reliable recording metadata")
+    review = ReferenceReview(
+        "skipped",
+        "No reliable recording metadata",
+        source_verification=SourceLookup("no_evidence", "No matched recording"),
+        source_verification_checked_at=100,
+        source_verification_expires_at=1000,
+    )
     legacy_identity = asdict(review)
     for field in (
         "fetched_at",
@@ -25,6 +32,8 @@ def test_unreviewed_song_reuses_pre_review_transcript_without_model_calls(
         "reason",
         "reviewed_source_url",
         "reviewed_sha256",
+        "source_verification_checked_at",
+        "source_verification_expires_at",
     ):
         legacy_identity.pop(field, None)
     key = cache_key(
@@ -44,11 +53,23 @@ def test_unreviewed_song_reuses_pre_review_transcript_without_model_calls(
     monkeypatch.setattr(
         processing, "lookup_reference", lambda *args: ReferenceLookup(None, review)
     )
+    monkeypatch.setattr(
+        processing,
+        "prepare_source_verification",
+        lambda *args: replace(
+            review,
+            source_verification_checked_at=200,
+            source_verification_expires_at=2000,
+        ),
+    )
 
     def forbidden(*args):
-        raise AssertionError("Unrelated reviewed-lyrics support repeated a model")
+        raise AssertionError("An unchanged source check repeated an acoustic model")
 
     context = processing.ProcessingContext(tmp_path / "cache", manifest, forbidden)
     result = processing.transcribe_source(source, context, None)
     assert result.words == [TranscriptWord(0.1, 0.4, "retained")]
     assert path.read_bytes() == payload
+    assert result.reference is not None
+    assert result.reference.source_verification_checked_at == 200
+    assert result.reference.source_verification_expires_at == 2000

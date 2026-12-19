@@ -30,6 +30,7 @@ from backend.queue import _persist_results
 from separator.lyrics import transcript_from_json
 from separator.pitch import pitch_from_json,pitch_to_json
 from separator.stems import StemResult
+from tests.inference_fixture import offline_lyric_fixture
 assert config.QUEUE_CONCURRENCY == 0
 assert config.DATA_DIR.resolve() == Path(os.environ['E2E_DATA_DIR']).resolve()
 value=json.load(sys.stdin)
@@ -64,7 +65,7 @@ if value.get('complete_outputs',False):
  if value.get('persist_fixture_analysis',False):
   persisted_transcript=transcript_from_json(json.dumps(value['transcript']))
   persisted_pitch=pitch_to_json(pitch_from_json(json.dumps(value['pitch'])))
- db.mark_done(job.id,manifest,persisted_transcript,persisted_pitch)
+ db.mark_done(job.id,manifest,offline_lyric_fixture(persisted_transcript),persisted_pitch)
 else:
  # Historical partial jobs intentionally retain stored analysis and no public
  # vocal output; loading them must not need producer provenance or credentials.

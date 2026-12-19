@@ -49,6 +49,7 @@ _DIRECTORIES = {
     "qwen-asr/results/recognition-alignment": {".bin"},
     "recognition-info": {".json"},
     "lyrics-references": {".json"},
+    "lyrics-verification": {".json"},
     "playback": {".json", ".mp4"},
     "song-search/results": {".bin"},
 }

@@ -1,10 +1,16 @@
 """Producer identities for independently reusable public song outputs."""
 
+import json
+import time
 from dataclasses import replace
+from math import isfinite
 
 from backend import config
 from separator import cache_versions
 from separator.artifact_cache import cache_key
+from separator.lyric_sources import SOURCE_MODEL, SOURCE_POLICY
+from separator.lyric_verification import VERIFICATION_POLICY
+from separator.lyrics_reference import ReferenceReview
 from separator.options import MIX_COMPONENTS, SeparationOptions
 from separator.producer_manifest import load_manifest
 from separator.stems import (
@@ -129,6 +135,50 @@ def _stem_models(label: str, options: SeparationOptions) -> set[str]:
     return models
 
 
+def lyric_proof_current(payload: str | None, *, now: float | None = None) -> bool:
+    """Reuse a recent explicit check, never equate provider alignment with truth."""
+    if payload is None:
+        return False
+    try:
+        reference = json.loads(payload)["reference"]
+        proof = reference["source_verification"]
+        checked = reference["source_verification_checked_at"]
+        expires = reference["source_verification_expires_at"]
+        instant = time.time() if now is None else now
+        return _source_check_current(
+            proof["policy"], proof["model"], proof["status"], checked, expires, instant
+        )
+    except (TypeError, ValueError, KeyError):
+        return False
+
+
+def _source_check_current(policy, model, status, checked, expires, now: float) -> bool:
+    return (
+        policy == SOURCE_POLICY
+        and model == SOURCE_MODEL
+        and status in {"matched", "no_evidence", "unavailable", "invalid"}
+        and type(checked) in (int, float)
+        and type(expires) in (int, float)
+        and isfinite(checked)
+        and isfinite(expires)
+        and checked <= now < expires
+    )
+
+
+def lyric_review_current(review: ReferenceReview | None) -> bool:
+    if review is None or review.source_verification is None:
+        return False
+    proof = review.source_verification
+    return _source_check_current(
+        proof.policy,
+        proof.model,
+        proof.status,
+        review.source_verification_checked_at,
+        review.source_verification_expires_at,
+        time.time(),
+    )
+
+
 def signatures(options: SeparationOptions) -> dict[str, str]:
     """Compute identities from the same producer versions used by the artifact DAG.
 
@@ -199,6 +249,9 @@ def signatures(options: SeparationOptions) -> dict[str, str]:
             producer().operation_identity("alignment"),
             producer().operation_identity("structure"),
             cache_versions.REFERENCE_POLICY,
+            VERIFICATION_POLICY,
+            SOURCE_POLICY,
+            SOURCE_MODEL,
         )
     if options.needs_pitch:
         pitch_labels = [

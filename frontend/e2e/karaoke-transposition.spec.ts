@@ -12,12 +12,13 @@ from pathlib import Path
 from backend import config,db
 from separator.lyrics import transcript_from_json
 from separator.pitch import pitch_from_json,pitch_to_json
+from tests.inference_fixture import offline_lyric_fixture
 assert config.QUEUE_CONCURRENCY == 0
 assert config.DATA_DIR.resolve() == Path(os.environ['E2E_DATA_DIR']).resolve()
 job=db.get_job(int(sys.argv[1]))
 assert job is not None and job.status == 'queued' and job.modal_call_id is None
 value=json.load(sys.stdin)
-db.mark_done(job.id,[],transcript_from_json(json.dumps(value['transcript'])),pitch_to_json(pitch_from_json(json.dumps(value['pitch']))))
+db.mark_done(job.id,[],offline_lyric_fixture(transcript_from_json(json.dumps(value['transcript']))),pitch_to_json(pitch_from_json(json.dumps(value['pitch']))))
 `;
 async function createSeededPitchJob(page: Page, rememberJob: (id: number) => void) {
   expect(process.env.QUEUE_CONCURRENCY).toBe('0');

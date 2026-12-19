@@ -1,12 +1,12 @@
 """Dependency-free pitch/word timeline contract shared by worker and web."""
 
 import json
-import re
 from dataclasses import asdict, dataclass, field, replace
 from math import floor, isfinite
 from typing import Literal
 
 from separator.lyrics import TranscriptWord
+from separator.music import LETTERS, NATURALS, diatonic_scale, spelled_note
 
 NOTE_NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
 MODEL = "MuScriptor/muscriptor-large"
@@ -14,26 +14,10 @@ MODEL = "MuScriptor/muscriptor-large"
 
 def note_name(midi: int, musical_key: str | None = None) -> str:
     """Spell scale tones diatonically; chromatic tones follow the key's bias."""
-    match = re.fullmatch(
-        r"([A-G])([b#♭♯]?) (major|minor)(?: \([+-][\d.]+ cents\))?", musical_key or ""
-    )
-    if not match:
+    scale = diatonic_scale(musical_key)
+    if scale is None:
         return f"{NOTE_NAMES[midi % 12]}{midi // 12 - 1}"
-    letters = "CDEFGAB"
-    naturals = (0, 2, 4, 5, 7, 9, 11)
-    letter = letters.index(match[1])
-    accidental = {"b": -1, "♭": -1, "#": 1, "♯": 1}.get(match[2], 0)
-    tonic = (naturals[letter] + accidental) % 12
-    intervals = (
-        (0, 2, 3, 5, 7, 8, 10) if match[3] == "minor" else (0, 2, 4, 5, 7, 9, 11)
-    )
-    spellings = []
-    for index, interval in enumerate(intervals):
-        degree = (letter + index) % 7
-        delta = (tonic + interval - naturals[degree]) % 12
-        if delta > 6:
-            delta -= 12
-        spellings.append((letters[degree], delta, (tonic + interval) % 12))
+    _, spellings = scale
     chosen = next((item for item in spellings if item[2] == midi % 12), None)
     if chosen is None:
         flat = sum(item[1] for item in spellings) < 0
@@ -44,8 +28,8 @@ def note_name(midi: int, musical_key: str | None = None) -> str:
         )
         return f"{names[midi % 12]}{midi // 12 - 1}"
     name, delta, _ = chosen
-    octave = (midi - naturals[letters.index(name)] - delta) // 12 - 1
-    return f"{name}{'b' * -delta if delta < 0 else '#' * delta}{octave}"
+    octave = (midi - NATURALS[LETTERS.index(name)] - delta) // 12 - 1
+    return f"{spelled_note(name, delta)}{octave}"
 
 
 @dataclass(frozen=True)

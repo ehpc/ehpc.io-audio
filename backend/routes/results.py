@@ -246,7 +246,11 @@ async def get_lyrics(
 ) -> TranscriptDTO:
     job = await _lyrics_job(job_id, session_id)
     assert job.transcript is not None
-    return TranscriptDTO.from_transcript(job.transcript, title=header_title(job.title))
+    return TranscriptDTO.from_transcript(
+        job.transcript,
+        title=header_title(job.title),
+        output_key=transposed_key(job.original_key, job.options.pitch_semitones),
+    )
 
 
 @router.get("/jobs/{job_id}/lyrics/download")
@@ -257,7 +261,11 @@ async def download_lyrics(
     assert job.transcript is not None
     name = quote(lyrics_filename(job.title, job_id))
     return Response(
-        transcript_export_text(job.transcript, title=header_title(job.title)),
+        transcript_export_text(
+            job.transcript,
+            title=header_title(job.title),
+            output_key=transposed_key(job.original_key, job.options.pitch_semitones),
+        ),
         media_type="text/plain; charset=utf-8",
         headers={"Content-Disposition": f"attachment; filename*=utf-8''{name}"},
     )
@@ -272,7 +280,9 @@ async def download_lyrics_json(
     name = quote(lyrics_filename(job.title, job_id).removesuffix(".txt") + ".json")
     return Response(
         TranscriptDTO.from_transcript(
-            job.transcript, title=header_title(job.title)
+            job.transcript,
+            title=header_title(job.title),
+            output_key=transposed_key(job.original_key, job.options.pitch_semitones),
         ).model_dump_json(),
         media_type="application/json",
         headers={"Content-Disposition": f"attachment; filename*=utf-8''{name}"},

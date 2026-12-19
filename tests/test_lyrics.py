@@ -83,14 +83,12 @@ def test_lyrics_download_matches_browser_text_and_survives_history(
     before_retry = client.get(f"/api/songs/{job['song_id']}").json()
     retried = client.post(f"/api/jobs/{job_id}/retry")
     assert retried.status_code == 200
-    assert retried.json() == {
-        "song_id": job["song_id"],
-        "work_id": None,
-        "status": "done",
-        "position": None,
-        "progress": None,
-    }
-    assert client.get(f"/api/songs/{job['song_id']}").json() == before_retry
+    refreshed = retried.json()
+    assert refreshed["song_id"] == job["song_id"]
+    assert refreshed["work_id"] not in (None, job_id)
+    assert refreshed["status"] == "queued"
+    after_retry = client.get(f"/api/songs/{job['song_id']}").json()
+    assert after_retry["variants"] == before_retry["variants"]
     assert client.get(f"/api/jobs/{job_id}").json()["transcript"] == payload
 
 

@@ -8,11 +8,13 @@ without a confidence or cents value.
 """
 
 from dataclasses import dataclass, replace
+from itertools import pairwise
 from math import isfinite, log2
+from statistics import median
 
 from separator.pitch import PitchContourPoint, PitchNote
 
-REFINE_VERSION = "1"
+REFINE_VERSION = "2"
 
 # The contour normally has 20 ms hops.  A missing or untrusted frame is a
 # break, not permission to interpolate through silence.
@@ -60,9 +62,21 @@ def _nominal(note: PitchNote) -> PitchNote:
     )
 
 
-def _quality(frames: list[_Frame]) -> tuple[float, float] | None:
+def _quality(
+    frames: list[_Frame], *, short: bool = False
+) -> tuple[float, float] | None:
     duration = frames[-1].time - frames[0].time
-    if len(frames) < _MIN_FRAMES or duration < _MIN_DURATION:
+    # Short runs need unusually clean, nearly stationary evidence. They are
+    # admitted only with adjacent sustained-note context below.
+    if (len(frames) < _MIN_FRAMES or duration < _MIN_DURATION) and not (
+        short
+        and len(frames) >= 5
+        and duration >= 0.079
+        and min(frame.confidence for frame in frames) >= 0.9
+        and max(frame.midi for frame in frames) - min(frame.midi for frame in frames)
+        <= 0.18
+        and abs(frames[-1].midi - frames[0].midi) / duration <= _MAX_DRIFT
+    ):
         return None
     # Metadata-only callers import the version without loading NumPy.
     import numpy as np  # noqa: PLC0415
@@ -182,8 +196,94 @@ def _smooth_plateaus(frames: list[_Frame]) -> list[list[_Frame]]:
     return plateaus
 
 
+def _measured_excursion(note: PitchNote, runs: list[list[_Frame]]) -> list[PitchNote]:
+    """Represent one nonrepeating, briefly occupied neighboring pitch bin.
+
+    This is measured contour evidence, not a claim that the singer held a
+    separate steady note. Long approaches and a reversal distinguish it from
+    rapid vibrato and one-way glides; uncertain material stays unverified.
+    """
+    candidates: list[list[_Frame]] = []
+    for run in runs:
+        start = 0
+        while start < len(run):
+            pitch_bin = round(run[start].midi)
+            end = start + 1
+            while end < len(run) and round(run[end].midi) == pitch_bin:
+                end += 1
+            dwell = run[start:end]
+            duration = dwell[-1].time - dwell[0].time
+            if (
+                0.099 <= duration <= 0.201
+                and len(dwell) >= 6
+                and min(frame.confidence for frame in dwell) >= 0.85
+                and median(frame.confidence for frame in dwell) >= 0.9
+                and start >= 9
+                and end + 3 <= len(run)
+            ):
+                before = run[start - 9 : start]
+                after = run[end : end + 3]
+                neighbor = round(before[0].midi)
+                direction = pitch_bin - neighbor
+                if (
+                    abs(direction) == 1
+                    and all(round(frame.midi) == neighbor for frame in before + after)
+                    and before[-1].time - before[0].time >= 0.159
+                    and direction * (dwell[-1].midi - dwell[0].midi) < 0.1
+                    and direction * (dwell[0].midi - before[0].midi) >= 0.5
+                    and direction * (dwell[-1].midi - after[-1].midi) >= 0.2
+                    and all(
+                        direction * (right.midi - left.midi) >= -0.08
+                        for left, right in pairwise(before)
+                    )
+                    and all(
+                        direction * (right.midi - left.midi) <= 0.08
+                        for left, right in pairwise(after)
+                    )
+                ):
+                    candidates.append(dwell)
+            start = end
+    if len(candidates) != 1:
+        return []
+    dwell = candidates[0]
+    # Recurring visits to the same bin suggest vibrato, even when only one
+    # visit satisfies all of the candidate criteria.
+    pitch_bin = round(dwell[0].midi)
+    for run in runs:
+        repeated = 0
+        for frame in run:
+            if (
+                dwell[0].time <= frame.time <= dwell[-1].time
+                or round(frame.midi) != pitch_bin
+            ):
+                repeated = 0
+            else:
+                repeated += 1
+                if repeated >= 3:
+                    return []
+    center = median(frame.midi for frame in dwell)
+    start = max(note.start_s, dwell[0].time - 0.01)
+    end = min(note.end_s, dwell[-1].time + 0.01)
+    measured = replace(
+        note,
+        start_s=start,
+        end_s=end,
+        midi=center,
+        frequency_hz=440 * 2 ** ((center - 69) / 12),
+        confidence=median(frame.confidence for frame in dwell)
+        * min(1.0, (dwell[-1].time - dwell[0].time) / 0.3),
+    )
+    result = []
+    if start > note.start_s:
+        result.append(_nominal(replace(note, end_s=start)))
+    result.append(measured)
+    if end < note.end_s:
+        result.append(_nominal(replace(note, start_s=end)))
+    return result
+
+
 def _note(evidence: _Evidence) -> PitchNote:
-    quality = _quality(evidence.frames)
+    quality = _quality(evidence.frames, short=True)
     assert quality is not None
     center, score = quality
     return replace(
@@ -247,11 +347,46 @@ def refine_vocal_notes(
         runs = _runs(frames)
         stable: list[_StableRun] = []
         ambiguous = not runs
-        for run in runs:
-            quality = _quality(run)
+        qualities = [_quality(run) for run in runs]
+        for run_index, run in enumerate(runs):
+            quality = qualities[run_index]
             if quality is not None:
                 stable.append(_StableRun(run, quality[0], False))
                 continue
+            # A brief plateau alone could be noise or a vibrato peak. Require
+            # an uninterrupted neighboring held note at a nearby pitch, and
+            # reject excursions that return to the same held pitch.
+            short_quality = _quality(run, short=True)
+            if short_quality is not None:
+                neighbors = []
+                for neighbor_index in (run_index - 1, run_index + 1):
+                    neighbor_quality = (
+                        qualities[neighbor_index]
+                        if 0 <= neighbor_index < len(runs)
+                        else None
+                    )
+                    if neighbor_quality is not None:
+                        neighbor = runs[neighbor_index]
+                        gap = (
+                            run[0].time - neighbor[-1].time
+                            if neighbor_index < run_index
+                            else neighbor[0].time - run[-1].time
+                        )
+                        if gap <= _MAX_FRAME_GAP:
+                            neighbors.append(neighbor_quality[0])
+                if (
+                    neighbors
+                    and all(
+                        _JUMP_SEMITONES <= abs(center - short_quality[0]) <= 2
+                        for center in neighbors
+                    )
+                    and not (
+                        len(neighbors) == 2
+                        and abs(neighbors[0] - neighbors[1]) < _MERGE_DISTANCE
+                    )
+                ):
+                    stable.append(_StableRun(run, short_quality[0], False))
+                    continue
             plateaus = _smooth_plateaus(run)
             if not plateaus:
                 ambiguous = True
@@ -263,7 +398,7 @@ def refine_vocal_notes(
         # Unsupported regions may be ornaments; preserve the original proposal
         # unverified rather than silently dropping them or inventing a center.
         if ambiguous:
-            result.append(_nominal(note))
+            result.extend(_measured_excursion(note, runs) or [_nominal(note)])
             continue
         for segment in stable:
             run = segment.frames
@@ -271,6 +406,12 @@ def refine_vocal_notes(
             # proposal; do not extend across gaps or into another proposal.
             start = max(note.start_s, run[0].time - 0.01)
             end = min(note.end_s, run[-1].time + 0.01)
+            if (
+                result
+                and isinstance(result[-1], _Evidence)
+                and result[-1].proposal is note
+            ):
+                start = max(start, result[-1].end)
             if segment.transition_before:
                 previous = result[-1]
                 assert isinstance(previous, _Evidence)

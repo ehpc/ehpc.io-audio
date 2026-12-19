@@ -13,12 +13,13 @@ from pathlib import Path
 from backend import config,db
 from separator.pitch import pitch_to_json
 from tests.pitched_lyrics_odt_fixture import document_fixture
+from tests.inference_fixture import offline_lyric_fixture
 assert config.QUEUE_CONCURRENCY == 0
 assert config.DATA_DIR.resolve() == Path(os.environ['E2E_DATA_DIR']).resolve()
 job=db.get_job(int(sys.argv[1]))
 assert job is not None and job.status == 'queued' and job.modal_call_id is None
 transcript,analysis=document_fixture(3)
-db.mark_done(int(sys.argv[1]),[],transcript,pitch_to_json(analysis))
+db.mark_done(int(sys.argv[1]),[],offline_lyric_fixture(transcript),pitch_to_json(analysis))
 db.set_title(int(sys.argv[1]),sys.argv[2])
 db.set_original_key(int(sys.argv[1]),'C major')
 `;

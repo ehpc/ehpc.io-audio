@@ -2249,9 +2249,28 @@ publishing a review alone does not rewrite saved results. Review manifests live
 under `artifacts/lyrics-references/reviewed/` and are not disposable cache entries.
 The lyrics details show both the original provider and the review's source.
 
+Automatic source checking applies to every new lyric analysis. Using the configured
+OpenRouter account, GPT-5.4 mini extracts exact quoted lines from independently
+retrieved Exa web citations for the same artist and complete recording title.
+Model prose, uncited alternatives, and mismatched versions are not evidence.
+Two different website families can propose a changed line; the same-frame audio
+comparison must also favor it over the original wording before it is published.
+Websites can copy each other's errors, and acoustic scores are not probabilities.
+Unresolved alternatives remain visible and unverified, not silently corrected.
 
-The client makes one bounded request with an identifying User-Agent, no API key,
-scraping, lyrics-prompted LLM, or immediate retry of HTTP errors/throttling.
+Checks are cached by recording, original text, and verification policy. Successful
+source retrieval expires after seven days; unavailable or absent evidence is
+retried after fifteen minutes. Missing credentials or sparse web excerpts do not
+make lyrics verified. The lyrics frames show coverage, conflicts, and source links.
+Opening an identified song's old or expired lyric analysis queues a cached-source
+refresh while keeping its current audio and results available. Unidentified audio
+stays visibly unchecked rather than repeatedly queuing work without a search identity.
+The usual queue limits and deduplication still apply. Web search incurs
+OpenRouter search/model charges;
+raw recognition and separation artifacts are reused rather than globally cleared.
+
+The LRCLIB client itself makes one bounded request with an identifying User-Agent,
+no API key, scraping, or immediate retry of HTTP errors/throttling.
 Successful public records, including their original line-synced LRC, are cached
 with provider identity and fetch time. The cache normalizes metadata and encoder
 duration precision, then revalidates the complete record on every read; it is not
@@ -2263,6 +2282,23 @@ LRCLIB's [server code is MIT-licensed](https://github.com/tranxuanthang/lrclib);
 that does **not** grant blanket redistribution rights to hosted lyrics. Lyrics
 remain subject to their own rights. Permanent reference tests use synthetic or
 public-domain words, not copyrighted Muse audio/lyric fixtures.
+
+### Karaoke controls
+
+Opening a song preloads its primary audio without starting playback or downloading
+unused stems. Drag across the time ruler to select a shaded playback loop; drag
+backward to select the same range in reverse. Click a time to clear the loop and
+seek. Keyboard users can select with Shift+arrow keys and clear with Escape.
+Timed lyric labels jump to the matching karaoke version; untimed labels cannot
+seek. Original and pitch/tempo-adjusted lyric clocks are converted appropriately.
+Lyrics' tonality header includes the correctly spelled diatonic scale.
+
+Vertical auto-follow tracks vocals when present, including Bass + Vocals mode,
+and holds through vocal rests. Manual vertical browsing remains where you put it,
+including while paused, until you explicitly resume follow. Brief high-confidence
+pitch excursions can appear as short measured note blocks with their cents offset;
+they do not imply a separately held, perfectly tuned note.
+
 
 ### Independent recognition, then actual acoustic alignment
 

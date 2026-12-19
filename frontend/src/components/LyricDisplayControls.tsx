@@ -1,6 +1,7 @@
 import { For, Show, type Component } from "solid-js";
 import type { LyricViewMode } from "~/api";
 import { ROMANIZATION_LABELS, type LyricDisplayController } from "~/lib/lyricDisplay";
+import LyricVerificationNotice from "~/components/LyricVerificationNotice";
 
 const LyricDisplayControls: Component<{ display: LyricDisplayController }> = props => {
   const active = (): LyricViewMode[] => [
@@ -8,7 +9,7 @@ const LyricDisplayControls: Component<{ display: LyricDisplayController }> = pro
     ...(props.display.english() ? ["english" as const] : []),
   ];
   const label = (mode: LyricViewMode) => mode === "english" ? "English" : ROMANIZATION_LABELS[mode];
-  return <Show when={props.display.modes().length || props.display.allowsEnglish()}>
+  return <><LyricVerificationNotice job={props.display.job()} /><Show when={props.display.modes().length || props.display.allowsEnglish()}>
     <div class="lyric-display-controls" aria-label="Lyric display language">
       <div class="lyric-display-buttons" role="group" aria-label="Lyric display modes">
         <button type="button" aria-pressed={props.display.mode() === "original"} onClick={() => props.display.selectMode("original")}>Original</button>
@@ -21,6 +22,6 @@ const LyricDisplayControls: Component<{ display: LyricDisplayController }> = pro
       </>}</For>
       <Show when={active().length}><small>AI display via {props.display.model() ? `${props.display.model()} / ` : ""}OpenRouter. Pronunciation and translation may be imperfect. Audio, timing and original downloads are unchanged.</small></Show>
     </div>
-  </Show>;
+  </Show></>;
 };
 export default LyricDisplayControls;

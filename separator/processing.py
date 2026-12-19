@@ -21,6 +21,7 @@ from separator.artifact_cache import (
     sync_file,
 )
 from separator.inference import InferenceRequest, JSONValue, Operation
+from separator.lyric_verification import prepare_source_verification
 from separator.lyrics import (
     RecognitionChunk,
     Transcript,
@@ -464,8 +465,17 @@ def transcribe_source(
     review = lookup_reference(
         reference_metadata, context.root / "lyrics-references"
     ).review
+    review = prepare_source_verification(
+        review, reference_metadata, context.root / "lyrics-verification"
+    )
     reference_identity = asdict(review)
-    for field in ("fetched_at", "cached", "reason"):
+    for field in (
+        "fetched_at",
+        "cached",
+        "reason",
+        "source_verification_checked_at",
+        "source_verification_expires_at",
+    ):
         reference_identity.pop(field, None)
     # Optional review provenance must not invalidate unrelated unreviewed songs.
     for field in ("reviewed_source_url", "reviewed_sha256"):
@@ -485,7 +495,17 @@ def transcribe_source(
             asdict(_transcribe_source(source, context, review, reference_identity))
         ),
     )
-    return transcript_from_json(data.decode())
+    transcript = transcript_from_json(data.decode())
+    if transcript.reference is not None:
+        transcript = replace(
+            transcript,
+            reference=replace(
+                transcript.reference,
+                source_verification_checked_at=review.source_verification_checked_at,
+                source_verification_expires_at=review.source_verification_expires_at,
+            ),
+        )
+    return transcript
 
 
 def _transcribe_source(
@@ -508,7 +528,7 @@ def _transcribe_source(
         and _legacy_path(context.root, manifest, "recognition", legacy) is not None
         and _legacy_path(context.root, manifest, "alignment", legacy) is not None
     ):
-        return transcript_from_json(legacy.read_text())
+        return replace(transcript_from_json(legacy.read_text()), reference=review)
     raw_key = cache_key(
         manifest.versions["ASR"],
         manifest.versions["QWEN_REVISION"],

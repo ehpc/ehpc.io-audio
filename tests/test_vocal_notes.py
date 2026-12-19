@@ -146,3 +146,127 @@ def test_overlapping_proposals_are_not_assigned_a_single_voice():
         (n.start_s, n.end_s, n.midi) for n in notes
     ]
     assert all(n.confidence is None for n in result)
+
+
+def test_short_level_semitone_transition_keeps_source_clock_and_contour():
+    points = [
+        PitchContourPoint(p.time_s + 87, p.frequency_hz, p.confidence)
+        for p in contour(0.6, lambda t: 70.98 if t < 0.1 else 70.02)
+    ]
+    original = list(points)
+    result = refine_vocal_notes([proposal(87, 87.6, 70)], points)
+    assert [n.midi for n in result] == pytest.approx([70.98, 70.02])
+    assert all(n.confidence is not None for n in result)
+    assert result[0].start_s == 87
+    assert result[0].end_s <= result[1].start_s
+    assert result[1].end_s <= 87.6
+    assert points == original
+
+
+def test_short_excursion_requires_context_and_rejects_vibrato_and_noise():
+    cases = [
+        contour(1, lambda t: 70 if 0.4 <= t < 0.5 else 69),
+        contour(1, lambda t: 70 if t < 0.06 else 69),
+        contour(1, lambda t: 70 + 0.12 * math.sin(70 * t) if t < 0.1 else 69),
+        contour(1, lambda t: 81 if t < 0.1 else 69),
+        contour(1, lambda t: 70 if t < 0.1 else 69, confidence=0.85),
+    ]
+    for points in cases:
+        result = refine_vocal_notes([proposal()], points)
+        assert not any(
+            n.confidence is not None and abs(n.midi - 70) < 0.25 for n in result
+        )
+    overlaps = [proposal(0, 0.7), proposal(0.5, 1, 72)]
+    result = refine_vocal_notes(overlaps, contour(1, lambda t: 70 if t < 0.1 else 69))
+    assert [(n.start_s, n.end_s, n.confidence) for n in result] == [
+        (n.start_s, n.end_s, None) for n in overlaps
+    ]
+
+
+def test_observed_rising_peak_is_a_measured_brief_excursion():
+    # Source F0 excerpt from 87.24-87.76 s: the high point is not a plateau.
+    midi = [
+        69.438,
+        69.559,
+        69.623,
+        69.665,
+        69.762,
+        69.842,
+        69.947,
+        70.036,
+        70.050,
+        70.088,
+        70.157,
+        70.236,
+        70.331,
+        70.418,
+        70.486,
+        70.565,
+        70.653,
+        70.765,
+        70.825,
+        70.840,
+        70.730,
+        70.539,
+        70.334,
+        70.236,
+        70.180,
+        70.230,
+        70.310,
+    ]
+    confidence = [
+        0.805,
+        0.881,
+        0.902,
+        0.891,
+        0.873,
+        0.847,
+        0.834,
+        0.873,
+        0.873,
+        0.855,
+        0.844,
+        0.847,
+        0.862,
+        0.876,
+        0.904,
+        0.921,
+        0.930,
+        0.926,
+        0.932,
+        0.943,
+        0.928,
+        0.874,
+        0.891,
+        0.944,
+        0.964,
+        0.933,
+        0.817,
+    ]
+    points = [
+        PitchContourPoint(87.24 + i * 0.02, 440 * 2 ** ((value - 69) / 12), conf)
+        for i, (value, conf) in enumerate(zip(midi, confidence, strict=True))
+    ]
+    original = list(points)
+    result = refine_vocal_notes([proposal(87.24, 87.78, 70)], points)
+    assert len(result) == 3
+    assert result[0].midi == result[2].midi == 70
+    peak = result[1]
+    assert peak.start_s == pytest.approx(87.53)
+    assert peak.end_s == pytest.approx(87.67)
+    assert peak.midi == pytest.approx(70.730, abs=0.001)
+    assert peak.cents == pytest.approx(-27, abs=0.1)
+    assert peak.confidence is not None
+    assert points == original
+
+
+def test_moving_bin_excursion_rejects_glides_vibrato_and_low_confidence():
+    cases = [
+        contour(1, lambda t: 69.5 + 2 * t),
+        contour(1, lambda t: 70 + 0.85 * math.sin(2 * math.pi * 5 * t)),
+        contour(1, lambda t: 70 + 0.85 * math.sin(2 * math.pi * 2 * t)),
+        contour(1, lambda t: 70 + 0.85 * math.sin(2 * math.pi * 2 * t), 0.84),
+    ]
+    for points in cases:
+        result = refine_vocal_notes([proposal(midi=70)], points)
+        assert not any(n.confidence is not None and round(n.midi) == 71 for n in result)

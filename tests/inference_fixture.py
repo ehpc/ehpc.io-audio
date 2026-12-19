@@ -14,9 +14,10 @@ import json
 import math
 import subprocess
 import tempfile
+import time
 import zipfile
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any, cast
 
@@ -24,7 +25,9 @@ import numpy as np
 
 from separator import cache_versions
 from separator.inference import OPERATIONS, InferenceRequest
+from separator.lyric_sources import SourceLookup
 from separator.lyrics import RecognitionChunk, Transcript, TranscriptWord
+from separator.lyrics_reference import ReferenceReview
 from separator.pitch import PitchAnalysis
 from separator.producer_manifest import (
     SEPARATOR_PACKAGES,
@@ -153,6 +156,26 @@ def fixture_manifest(
     )
     save_manifest(root / "fixture-manifest.json", manifest)
     return manifest
+
+
+def offline_lyric_fixture(transcript: Transcript | None) -> Transcript | None:
+    """Captured analyses explicitly model an unavailable external-source boundary."""
+    if transcript is None:
+        return None
+    now = time.time()
+    review = transcript.reference or ReferenceReview("skipped", "Captured analysis")
+    return replace(
+        transcript,
+        reference=replace(
+            review,
+            source_verification=SourceLookup(
+                "unavailable",
+                "Independent sources are unavailable in this offline captured fixture.",
+            ),
+            source_verification_checked_at=now,
+            source_verification_expires_at=now + 3600,
+        ),
+    )
 
 
 def _pcm(source: bytes) -> bytes:

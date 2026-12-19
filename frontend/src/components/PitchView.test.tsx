@@ -47,6 +47,24 @@ beforeEach(() => {
   vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
 });
+it("preloads only the selected reference without starting playback and releases it on revision change", () => {
+  const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+  const [current, setCurrent] = createSignal({ ...job(), result_revision: "before" });
+  render(() => <PitchView job={current()} />);
+  const first = document.querySelector<HTMLAudioElement>(".pitch-view audio")!;
+  expect(first).toHaveAttribute("preload", "auto");
+  expect(first).toHaveAttribute("src", "/api/jobs/7/original?playback=1");
+  expect(document.querySelectorAll(".pitch-view audio[src]")).toHaveLength(1);
+  expect(first.paused).toBe(true);
+  expect(play).not.toHaveBeenCalled();
+  setCurrent({ ...current(), result_revision: "after" });
+  const next = document.querySelector<HTMLAudioElement>(".pitch-view audio")!;
+  expect(next).not.toBe(first);
+  expect(first).not.toHaveAttribute("src");
+  expect(next).toHaveAttribute("preload", "auto");
+  expect(play).not.toHaveBeenCalled();
+});
+
 it("reloads same-job pitch media when regenerated output revision changes", async () => {
   const base = job();
   const initial: JobDTO = {
@@ -274,7 +292,7 @@ it("centers active reference notes smoothly without overriding a manual vertical
   player.wheel(player.viewport.scrollLeft, centered + 5);
   player.end();
   frame(250);
-  expect(player.viewport.scrollTop).toBe(centered);
+  expect(player.viewport.scrollTop).toBe(centered + 5);
   player.wheel(player.viewport.scrollLeft, centered + 300);
   player.end();
   player.time(4.5);
@@ -284,8 +302,9 @@ it("centers active reference notes smoothly without overriding a manual vertical
   const lowRect = player.viewport.querySelectorAll(".pitch-note rect")[2];
   const lowTarget = Number(lowRect.getAttribute("y")) + 10 - 72;
   player.wheel(player.viewport.scrollLeft, lowTarget);
-  player.end();
-  expect(screen.queryByRole("button", { name: "Resume timeline auto-follow" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Resume timeline auto-follow" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Resume timeline auto-follow" }));
+  frame(250);
   player.time(2);
   frame(250);
   expect(player.viewport.scrollTop).toBe(centered);
@@ -294,6 +313,98 @@ it("centers active reference notes smoothly without overriding a manual vertical
   player.time(4.5);
   frame(500);
   expect(player.viewport.scrollTop).toBe(disabled);
+});
+
+it.each(["Bass", "Bass + Vocals"])("follows vocals over %s and an instrument selection, holding through vocal rests", name => {
+  const source = job();
+  source.manifest!.push(...["bass", "bass-vocals"].map(label => ({ label, filename: `${label}.mp3`, download_name: `${label}.mp3`, duration_s: 70, size_bytes: 1 })));
+  const note = pitch.tracks[0].notes[0];
+  source.pitch = { ...pitch, tracks: [
+    { label: "vocals", notes: [{ ...note, midi: 80, start_s: 1, end_s: 3 }] },
+    { label: "guitar", notes: [{ ...note, midi: 50, start_s: 1, end_s: 6 }] },
+    { label: "bass", notes: [{ ...note, midi: 40, start_s: 1, end_s: 6 }] },
+  ] };
+  const frames = new Map<number, FrameRequestCallback>();
+  let next = 0;
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => { frames.set(++next, callback); return next; });
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => { frames.delete(id); });
+  vi.spyOn(performance, "now").mockReturnValue(0);
+  const player = scrollPlayer(source);
+  player.state.paused = true;
+  const background = chooseBackground(name === "Bass" ? /^Bass \(pitch/ : /^Bass \+ Vocals/);
+  Object.defineProperty(background, "paused", { configurable: true, value: false });
+  const vocalRect = player.viewport.querySelector(".pitch-note:not(.pitch-note-bass) rect")!;
+  const vocalTarget = Number(vocalRect.getAttribute("y")) + 10 - 72;
+  expect(player.viewport.querySelector(".pitch-note-bass")).not.toBeNull();
+  fireEvent.change(screen.getByLabelText("Pitch vocal stem"), { target: { value: "guitar" } });
+  player.viewport.scrollTop = 0;
+  background.currentTime = 2;
+  fireEvent.timeUpdate(background);
+  const frame = () => { const pending = [...frames.values()]; frames.clear(); pending.forEach(callback => callback(250)); };
+  frame();
+  expect(player.viewport.scrollTop).toBe(vocalTarget);
+  background.currentTime = 4;
+  fireEvent.timeUpdate(background);
+  frame();
+  expect(player.viewport.scrollTop).toBe(vocalTarget);
+  expect(screen.getByRole("button", { name: name === "Bass" ? /^Bass \(pitch/ : /^Bass \+ Vocals/ })).toHaveAttribute("aria-pressed", "true");
+});
+
+it("follows a confident current vocal contour rather than a simultaneous bass note", () => {
+  const source = job();
+  const note = pitch.tracks[0].notes[0];
+  source.pitch = { ...pitch, tracks: [
+    { label: "vocals", notes: [{ ...note, midi: 60, start_s: 1, end_s: 3 }],
+      contour: [{ time_s: 2, frequency_hz: 523.2511306, confidence: 0.9 }] },
+    { label: "bass", notes: [{ ...note, midi: 40, start_s: 1, end_s: 3 }] },
+  ] };
+  const frames = new Map<number, FrameRequestCallback>();
+  let next = 0;
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => { frames.set(++next, callback); return next; });
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => { frames.delete(id); });
+  vi.spyOn(performance, "now").mockReturnValue(0);
+  const player = scrollPlayer(source);
+  const noteY = Number(player.viewport.querySelector(".pitch-note rect")!.getAttribute("y"));
+  player.viewport.scrollTop = 0;
+  player.time(2);
+  [...frames.values()].forEach(callback => callback(250));
+  expect(player.viewport.scrollTop).toBeCloseTo(noteY + 10 - 72 - 12 * 24, 2);
+});
+
+it("keeps a paused manual vertical browse through source and track updates until explicit resume", () => {
+  const source = job();
+  source.manifest!.push(...["bass", "bass-vocals"].map(label => ({ label, filename: `${label}.mp3`, download_name: `${label}.mp3`, duration_s: 70, size_bytes: 1 })));
+  const note = pitch.tracks[0].notes[0];
+  source.pitch = { ...pitch, tracks: [
+    { label: "vocals", notes: [{ ...note, midi: 80, start_s: 1, end_s: 3 }] },
+    { label: "guitar", notes: [{ ...note, midi: 55, start_s: 1, end_s: 3 }] },
+    { label: "bass", notes: [{ ...note, midi: 40, start_s: 1, end_s: 3 }] },
+  ] };
+  const frames = new Map<number, FrameRequestCallback>();
+  let next = 0;
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => { frames.set(++next, callback); return next; });
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => { frames.delete(id); });
+  vi.spyOn(performance, "now").mockReturnValue(0);
+  const player = scrollPlayer(source);
+  player.state.paused = true;
+  const mixed = chooseBackground(/^Bass \+ Vocals/);
+  mixed.currentTime = 2;
+  fireEvent.timeUpdate(mixed);
+  const y = Number(player.viewport.querySelector(".pitch-note:not(.pitch-note-bass) rect")!.getAttribute("y"));
+  player.wheel(player.viewport.scrollLeft, y + 20);
+  player.end();
+  const manual = player.viewport.scrollTop;
+  fireEvent.change(screen.getByLabelText("Pitch vocal stem"), { target: { value: "guitar" } });
+  const bass = chooseBackground(/^Bass \(pitch/);
+  fireEvent.timeUpdate(bass);
+  [...frames.values()].forEach(callback => callback(250));
+  frames.clear();
+  expect(player.viewport.scrollTop).toBe(manual);
+  expect(screen.getByRole("button", { name: "Resume timeline auto-follow" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Resume timeline auto-follow" }));
+  [...frames.values()].forEach(callback => callback(250));
+  expect(player.viewport.scrollTop).toBe(y + 10 - 72);
+  expect(bass.paused).toBe(true);
 });
 
 it("only follows a paused clock when a real seek is in progress", () => {
@@ -1337,7 +1448,7 @@ it("keeps corrected text separate from original ASR provenance and its downloada
       original_words: [{ start_s: 1.5, end_s: 2, text: "morninx", probability: 0.3 }] },
   };
   render(() => <TranscriptView job={source} />);
-  expect(screen.getByText("[00:01] Good morning")).toBeVisible();
+  expect(screen.getByLabelText("Timestamped lyrics")).toHaveTextContent("[00:01] Good morning");
   expect(screen.getByText("[00:01] Good morninx")).not.toBeVisible();
   fireEvent.click(screen.getByText("Online alignment and raw recognition details"));
   fireEvent.click(screen.getByText("Original ASR (before reference comparison)"));
@@ -1430,6 +1541,23 @@ it("seeks from the ruler in output time across zoom and horizontal scroll, clamp
   expect(audio.currentTime).toBe(86.25);
   expect(ruler).toHaveAttribute("aria-valuenow", "69");
   expect(document.querySelector(".pitch-playhead")).toHaveAttribute("x1", "13800");
+});
+
+it("selects and clears a keyboard loop without playing, and resets it on revision navigation", () => {
+  const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+  const [current, setCurrent] = createSignal(job());
+  render(() => <PitchView job={current()} />);
+  const ruler = screen.getByRole("slider", { name: "Pitch timeline position" });
+  fireEvent.keyDown(ruler, { key: "ArrowRight", shiftKey: true });
+  fireEvent.keyDown(ruler, { key: "ArrowRight", shiftKey: true });
+  expect(screen.getByText(/Loop: 0:00.00–0:02.00/)).toBeInTheDocument();
+  expect(document.querySelector(".pitch-loop-overlay")).toBeInTheDocument();
+  expect(play).not.toHaveBeenCalled();
+  fireEvent.keyDown(ruler, { key: "Escape" });
+  expect(document.querySelector(".pitch-loop-overlay")).not.toBeInTheDocument();
+  fireEvent.keyDown(ruler, { key: "ArrowRight", shiftKey: true });
+  setCurrent({ ...current(), result_revision: "new" });
+  expect(document.querySelector(".pitch-loop-overlay")).not.toBeInTheDocument();
 });
 
 it("switches between full-song and private vocals while preserving output time independently of the analyzed track", () => {

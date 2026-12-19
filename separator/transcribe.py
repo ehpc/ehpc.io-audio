@@ -265,9 +265,14 @@ def align_reference_acoustics(
             count = len(tokens(line.text))
             line_words = candidate[cursor : cursor + count]
             cursor += count
-            alternative_text = counterfactual_line(
-                line.text,
-                phrase.recognized_lines[position],
+            alternative_text = (
+                line.provider_text
+                if line.provider_text is not None
+                and tokens(line.provider_text) != tokens(line.text)
+                else counterfactual_line(
+                    line.text,
+                    phrase.recognized_lines[position],
+                )
             )
             if (
                 review.provider_timing_status == "validated"

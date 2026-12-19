@@ -279,6 +279,28 @@ export interface ReferenceLineDTO {
   context_end_s?: number | null;
   provider_start_s?: number | null;
   provider_end_s?: number | null;
+  provider_text?: string | null;
+  proposed_text?: string | null;
+  source_urls?: string[];
+  verification_status?: "unchecked" | "corroborated" | "conflict" | "acoustically_verified";
+}
+
+export interface LyricSourceEvidenceDTO {
+  url: string;
+  title: string;
+  content_sha256: string;
+  artist: string;
+  title_identity: string;
+  identity_quote: string;
+  lines: { line_index: number; text: string; quote: string }[];
+}
+
+export interface LyricSourceLookupDTO {
+  status: "matched" | "no_evidence" | "unavailable" | "invalid";
+  reason: string;
+  model: string;
+  policy: string;
+  sources: LyricSourceEvidenceDTO[];
 }
 
 export interface ReferenceReviewDTO {
@@ -305,6 +327,9 @@ export interface ReferenceReviewDTO {
   synced_lyrics_sha256?: string | null;
   reviewed_source_url?: string | null;
   reviewed_sha256?: string | null;
+  source_verification?: LyricSourceLookupDTO | null;
+  source_verification_checked_at?: number | null;
+  source_verification_expires_at?: number | null;
 }
 
 export interface JobDTO {
@@ -323,6 +348,8 @@ export interface JobDTO {
   options: SeparationOptions;
   manifest: StemManifestEntry[] | null;
   transcript: TranscriptDTO | null;
+  /** The server requests a cached-source refresh for legacy or expired evidence. */
+  lyrics_need_verification?: boolean;
   /** Absent in historical API payloads predating vocal pitch analysis. */
   pitch?: PitchAnalysisDTO | null;
   pitched_lyrics?: PitchedLyricsTrackDTO[] | null;

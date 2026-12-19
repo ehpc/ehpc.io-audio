@@ -229,7 +229,10 @@ def test_pitched_txt_head_is_identity_and_transposed_tonality() -> None:
         title="Cœur.wav",
         output_key="D minor",
     )
-    assert text.startswith("Cœur.wav\nTonality: D minor\n")
+    assert text.startswith(
+        "Cœur.wav\nTonality: D minor\n"
+        "Notes (natural minor): D · E · F · G · A · Bb · C\n"
+    )
     plain = pitched_lyrics_text(
         transcript, analysis, analysis.tracks[0], title="Cœur.wav"
     )
@@ -639,14 +642,12 @@ def test_pitched_lyrics_lifecycle_canonical_bytes_history_retry_and_privacy(
     before_retry = client.get(f"/api/songs/{payload['song_id']}").json()
     retried = client.post(f"/api/jobs/{job_id}/retry")
     assert retried.status_code == 200
-    assert retried.json() == {
-        "song_id": payload["song_id"],
-        "work_id": None,
-        "status": "done",
-        "position": None,
-        "progress": None,
-    }
-    assert client.get(f"/api/songs/{payload['song_id']}").json() == before_retry
+    refreshed = retried.json()
+    assert refreshed["song_id"] == payload["song_id"]
+    assert refreshed["work_id"] not in (None, job_id)
+    assert refreshed["status"] == "queued"
+    after_retry = client.get(f"/api/songs/{payload['song_id']}").json()
+    assert after_retry["variants"] == before_retry["variants"]
     assert (
         client.get(f"/api/jobs/{job_id}").json()["pitched_lyrics"]
         == payload["pitched_lyrics"]
@@ -674,7 +675,10 @@ def test_pitched_download_uses_transform_filename_and_requires_explicit_option(
     db.set_title(job_id, "Song")
     db.set_original_key(job_id, "C major")
     response = client.get(f"/api/jobs/{job_id}/pitched-lyrics/lead/download")
-    assert response.text.startswith("Song\nTonality: Db major (+25 cents)\n")
+    assert response.text.startswith(
+        "Song\nTonality: Db major (+25 cents)\n"
+        "Notes (major): Db · Eb · F · Gb · Ab · Bb · C\n"
+    )
     payload = client.get(f"/api/jobs/{job_id}").json()
     assert payload["pitched_lyrics"][0]["text"] == response.text
     job = db.get_job(job_id)

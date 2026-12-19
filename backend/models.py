@@ -17,7 +17,7 @@ from pydantic import (
     field_validator,
 )
 
-from backend import config, events
+from backend import config, coverage, events
 from separator.audio import modification_suffix, transposed_key
 from separator.lyric_pitch import LyricPitchLine, lyric_pitch_lines
 from separator.lyrics import (
@@ -179,6 +179,7 @@ class TranscriptDTO(BaseModel):
     asr_extras: list[TranscriptSegment]
     canonical_word_positions: list[CanonicalWordPosition]
     _title: str | None = PrivateAttr(default=None)
+    _output_key: str | None = PrivateAttr(default=None)
 
     @computed_field
     @property
@@ -208,6 +209,7 @@ class TranscriptDTO(BaseModel):
                 asr_extras=self.asr_extras,
             ),
             title=self._title,
+            output_key=self._output_key,
         )
 
     @computed_field
@@ -225,7 +227,11 @@ class TranscriptDTO(BaseModel):
 
     @classmethod
     def from_transcript(
-        cls, transcript: Transcript, *, title: str | None = None
+        cls,
+        transcript: Transcript,
+        *,
+        title: str | None = None,
+        output_key: str | None = None,
     ) -> "TranscriptDTO":
         dto = cls(
             segments=transcript.segments,
@@ -244,6 +250,7 @@ class TranscriptDTO(BaseModel):
             canonical_word_positions=transcript.canonical_word_positions,
         )
         dto._title = title
+        dto._output_key = output_key
         return dto
 
 
@@ -309,6 +316,7 @@ class JobDTO(BaseModel):
     lyric_pitch_lines: list[LyricPitchLine] | None = None
     pitched_lyrics: list[PitchedLyricsTrack] | None = None
     has_pitch_vocals: bool = False
+    lyrics_need_verification: bool = False
 
     @field_serializer("pitch")
     def serialize_pitch(self, pitch: PitchAnalysis | None) -> JsonValue:
@@ -417,8 +425,17 @@ def job_to_dto(
         has_original=_has_original(job.id),
         original_key=job.original_key,
         output_key=output_key,
+        lyrics_need_verification=(
+            job.status == JobStatus.DONE
+            and job.transcript is not None
+            and job.transcript.reference is not None
+            and bool(job.transcript.reference.artist and job.transcript.reference.title)
+            and not coverage.lyric_review_current(job.transcript.reference)
+        ),
         transcript=(
-            TranscriptDTO.from_transcript(job.transcript, title=title)
+            TranscriptDTO.from_transcript(
+                job.transcript, title=title, output_key=output_key
+            )
             if job.transcript
             else None
         ),

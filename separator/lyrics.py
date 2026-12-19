@@ -8,6 +8,8 @@ from itertools import pairwise
 from math import isfinite
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
+from separator.music import diatonic_scale, spelled_note
+
 if TYPE_CHECKING:
     from separator.lyrics_reference import ReferenceReview
 
@@ -512,6 +514,14 @@ def _head_lines(
         head.append(f"{identity}\n")
     if output_key is not None:
         head.append(f"Tonality: {output_key}\n")
+        scale = diatonic_scale(output_key)
+        if scale is not None:
+            mode, spellings = scale
+            label = "natural minor" if mode == "minor" else "major"
+            notes = " · ".join(
+                spelled_note(letter, delta) for letter, delta, _ in spellings
+            )
+            head.append(f"Notes ({label}): {notes}\n")
     return head
 
 
