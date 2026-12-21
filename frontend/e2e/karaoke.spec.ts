@@ -1601,7 +1601,8 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 1000
       await expect(view.locator('.pitch-note-bass')).toHaveCount(1);
       await expect(view.locator('.pitch-note-bass')).toHaveAttribute('data-note', 'Gb2');
       await view.locator('.pitch-viewport').scrollIntoViewIfNeeded();
-      await expect(view.locator('.pitch-note-bass rect')).toBeInViewport();
+      // Backing selection must not pull auto-follow away from the vocalist.
+      await expect(view.locator('.pitch-note[data-note="Gb4"] rect').first()).toBeInViewport();
       const opacity = await view.locator('.pitch-note-bass rect').evaluate(element => Number(getComputedStyle(element).fillOpacity));
       expect(opacity).toBeGreaterThan(0);
       expect(opacity).toBeLessThan(1);
