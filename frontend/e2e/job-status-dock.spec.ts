@@ -485,11 +485,19 @@ db.mark_done(job.id,[],None)
   } finally {
     releaseAnalysis.resolve();
     await page.goto('about:blank');
-    // Opening now preloads real audio; let its source-read lease finish before deletion.
-    await expect.poll(async () => (await (await page.request.get('/api/admin/cache')).json()).busy).toBe(false);
     for (const id of createdIds) {
-      const response = await page.request.delete(`/api/songs/${id}`, { headers: { Origin: process.env.E2E_BASE_URL! } });
-      expect(response.status()).toBe(204);
+      // Only this song's playback lease matters; other users can still have queued work.
+      const deadline = Date.now() + 5000;
+      for (;;) {
+        const response = await page.request.delete(`/api/songs/${id}`, { headers: { Origin: process.env.E2E_BASE_URL! } });
+        if (response.status() !== 409) {
+          expect(response.status()).toBe(204);
+          break;
+        }
+        expect(await response.json()).toEqual({ detail: "A song file is currently in use" });
+        expect(Date.now()).toBeLessThan(deadline);
+        await page.waitForTimeout(50);
+      }
     }
   }
 });

@@ -22,12 +22,13 @@ for (const viewport of [
     expect(bounds.x).toBeGreaterThanOrEqual(0);
     expect(bounds.x + bounds.width).toBeLessThanOrEqual(viewport.width);
     await dialog.screenshot({ path: info.outputPath(`learning-full-${viewport.width}.png`), animations: 'disabled', caret: 'hide', scale: 'css' });
-    await expect.soft(dialog).toHaveScreenshot(`learning-full-${viewport.width}.png`, { animations: 'disabled', caret: 'hide', scale: 'css', mask: [audio] });
+    // Skia can vary rounded-edge antialiasing by two RGB levels; still allow no differing pixels.
+    await expect.soft(dialog).toHaveScreenshot(`learning-full-${viewport.width}.png`, { animations: 'disabled', caret: 'hide', scale: 'css', mask: [audio], threshold: 0.01 });
     await dialog.getByRole('button', { name: 'Practice', exact: true }).click();
     await expect(dialog.getByText('Partial words', { exact: true })).toBeVisible();
     await page.mouse.move(0, 0);
     await dialog.screenshot({ path: info.outputPath(`learning-practice-${viewport.width}.png`), animations: 'disabled', caret: 'hide', scale: 'css' });
-    await expect.soft(dialog).toHaveScreenshot(`learning-practice-${viewport.width}.png`, { animations: 'disabled', caret: 'hide', scale: 'css', mask: [audio] });
+    await expect.soft(dialog).toHaveScreenshot(`learning-practice-${viewport.width}.png`, { animations: 'disabled', caret: 'hide', scale: 'css', mask: [audio], threshold: 0.01 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
     const line = dialog.getByRole('region', { name: 'Practice line' });
     expect(await line.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);

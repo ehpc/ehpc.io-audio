@@ -13,10 +13,12 @@ if (!definition.includes(`mcr.microsoft.com/playwright:v${version}-noble`)) {
   throw new Error('Match Dockerfile.visual to the locked Playwright version before running visual tests.');
 }
 const image = `vocals-visual:${version}`;
-const run = (args) => {
+const run = (args, exitOnFailure = true) => {
   const result = spawnSync('docker', args, { cwd: root, stdio: 'inherit' });
   if (result.error) throw result.error;
-  if (result.status !== 0) process.exit(result.status ?? 1);
+  const status = result.status ?? 1;
+  if (exitOnFailure && status !== 0) process.exit(status);
+  return status;
 };
 run(['build', '--platform=linux/amd64', '-f', dockerfile, '-t', image, '.']);
 const mounts = [
@@ -30,4 +32,12 @@ for (const [host, container] of mounts) {
   await mkdir(path, { recursive: true });
   arguments_.push('--mount', `type=bind,source=${path},target=${container}`);
 }
-run([...arguments_, image, ...process.argv.slice(2)]);
+const status = run([...arguments_, image, ...process.argv.slice(2)], false);
+// Keep private diagnostic modes while restoring each bind mount's original
+// owner. Container-visible ownership also works with rootless/userns Docker.
+const ownershipStatus = run([
+  ...arguments_, '--entrypoint', 'sh', image, '-c',
+  'for path do chown -hR --reference="$path" "$path" || exit; done',
+  'artifact-owner', ...mounts.map(([, container]) => container),
+], false);
+process.exit(status || ownershipStatus);

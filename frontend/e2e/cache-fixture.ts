@@ -48,7 +48,10 @@ export function seedSongRegenerationFixture(): SongRegenerationFixture {
   // Opening the song in the browser automatically preloads
   // /api/jobs/{id}/original?playback=1, so the fixture source must be real
   // playable audio that listening-copy preparation accepts.
-  const audio = readFileSync(resolve(process.env.E2E_FIXTURE_DIR, 'tone-fixture.wav'));
+  const audio = Buffer.concat([
+    readFileSync(resolve(process.env.E2E_FIXTURE_DIR, 'tone-fixture.wav')),
+    Buffer.from(cacheIdentity),
+  ]);
   const output = execFileSync('uv', ['run', 'python', '-c', String.raw`
 import hashlib, json, os, sys
 from backend import auth_store, cache_catalog, config, db
