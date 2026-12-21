@@ -222,6 +222,94 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844
     expect(errors).toEqual([]);
   });
 }
+test('multiple active songs remain accessible and the running song stays primary on mobile', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => {
+    class ControlledEventSource {
+      onmessage: ((event: { data: string }) => void) | null = null;
+      onerror: (() => void) | null = null;
+      constructor(url: string) {
+        const fixture = window as unknown as { jobStreams?: Record<string, ControlledEventSource> };
+        const streams = fixture.jobStreams ??= {};
+        streams[url.match(/\/jobs\/(\d+)/)![1]] = this;
+      }
+      close() {}
+    }
+    Object.defineProperty(window, 'EventSource', { value: ControlledEventSource, configurable: true });
+  });
+  const options = { extract_vocals: false, extract_instruments: false, extract_lyrics: false, detect_pitch: false,
+    extract_pitched_lyrics: false, mixes: [], decrowd: false, decrowd_vocals: false, dereverb: false,
+    genders: false, lead_backing: false, drums: false, pitch_semitones: 0, tempo_percent: 100 };
+  const makeWork = (id: number, status: string, current: string | null) => ({
+    id, song_id: id, title: id === 1 ? 'First song' : 'Second song', source_type: 'url',
+    source_value: `https://example.test/${id}`, status, position: status === 'queued' ? 1 : null,
+    progress: { steps: ['source', 'analysis', 'export'], current }, options,
+    original_key: null, output_key: null, result_revision: null, manifest: null, transcript: null, pitch: null,
+    pitched_lyrics: null, lyric_pitch_lines: null, error_message: null, created_at: 1700000000,
+    has_original: false, has_pitch_vocals: false,
+  });
+  const works = [makeWork(1, 'running', 'source'), makeWork(2, 'queued', null)];
+  let submitted = 0;
+  const song = (id: number) => ({
+    id, title: works[id - 1].title, source_type: 'url', source_value: works[id - 1].source_value,
+    created_at: 1700000000, open_count: 0, status: works[id - 1].status, has_original: false,
+    original_key: null, original_work_id: null, latest_work_id: id, active_work_id: id,
+    active_work_ids: works[id - 1].status === 'done' ? [] : [id],
+    availability: { audio: false, karaoke: false, lyrics: false, pitched_lyrics: false },
+  });
+  await page.route('**/api/**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    const method = route.request().method();
+    if (path === '/api/auth/activity') return route.fulfill({ status: 204 });
+    let data: unknown;
+    if (path === '/api/auth/me') data = { id: 'fixture', email: 'listener@example.test', is_admin: false, invite_limit: 0, invites: [] };
+    else if (path === '/api/songs/current') data = null;
+    else if (path === '/api/songs') data = Array.from({ length: submitted }, (_, i) => song(i + 1));
+    else if (/^\/api\/songs\/[12]$/.test(path)) data = { summary: song(Number(path.at(-1))), variants: [] };
+    else if (/^\/api\/jobs\/[12]$/.test(path)) data = works[Number(path.at(-1)) - 1];
+    else if (path === '/api/jobs' && method === 'POST') {
+      const work = works[submitted++];
+      data = { song_id: work.id, work_id: work.id, status: work.status, position: work.position, progress: work.progress };
+    } else if (path === '/api/key-analysis') data = { original_key: null };
+    else throw new Error(`Unexpected fixture request: ${method} ${path}`);
+    await route.fulfill({ json: data });
+  });
+  await page.goto('/');
+  for (const id of [1, 2]) {
+    await page.getByLabel('Track URL').fill(`https://example.test/${id}`);
+    await page.getByRole('button', { name: 'Download song' }).click();
+    await expect.poll(() => submitted).toBe(id);
+  }
+  const dock = page.locator('.job-dock');
+  await expect(dock.locator('.job-dock-copy')).toContainText('First song');
+  await dock.getByRole('button', { name: 'Queue (2)' }).click();
+  await expect(dock.locator('#job-dock-queue')).toContainText('Second song');
+  await expect(dock.locator('#job-dock-queue')).toContainText('Queued');
+  await info.attach('multiple-active-songs-mobile', { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
+  works[0] = makeWork(1, 'running', 'analysis');
+  await page.evaluate(work => {
+    const fixture = window as unknown as { jobStreams: Record<number, { onmessage: (event: { data: string }) => void }> };
+    fixture.jobStreams[work.id].onmessage({ data: JSON.stringify(work) });
+  }, works[0]);
+  await expect(dock.locator('.job-dock-copy')).toContainText('Detecting song key');
+  await dock.getByRole('button', { name: 'View progress' }).click();
+  await expect(page.locator('.processing-results h2').first()).toHaveText('First song');
+  await dock.getByRole('button', { name: /Second song/ }).click();
+  await expect(page.locator('.processing-results h2').first()).toHaveText('Second song');
+  await expect(dock.locator('.job-dock-copy')).toContainText('First song');
+  await page.reload();
+  await expect(dock.locator('.job-dock-copy')).toContainText('First song');
+  await expect(dock.getByRole('button', { name: 'Queue (2)' })).toBeVisible();
+  works[0] = makeWork(1, 'done', null);
+  await page.evaluate(work => {
+    const fixture = window as unknown as { jobStreams: Record<number, { onmessage: (event: { data: string }) => void }> };
+    fixture.jobStreams[work.id].onmessage({ data: JSON.stringify(work) });
+  }, works[0]);
+  await expect(dock.locator('.job-dock-copy')).toContainText('Second song');
+  await expect(dock).toContainText('Queued');
+  await expect(dock.getByRole('button', { name: 'Dismiss completed song notification' })).toHaveCount(0);
+});
+
 
 for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 1000 }]) {
 authenticatedTest(`adding a variant reuses the source and keeps each stem independently selectable at ${viewport.width}px`, async ({ page }, info) => {
@@ -397,6 +485,8 @@ db.mark_done(job.id,[],None)
   } finally {
     releaseAnalysis.resolve();
     await page.goto('about:blank');
+    // Opening now preloads real audio; let its source-read lease finish before deletion.
+    await expect.poll(async () => (await (await page.request.get('/api/admin/cache')).json()).busy).toBe(false);
     for (const id of createdIds) {
       const response = await page.request.delete(`/api/songs/${id}`, { headers: { Origin: process.env.E2E_BASE_URL! } });
       expect(response.status()).toBe(204);

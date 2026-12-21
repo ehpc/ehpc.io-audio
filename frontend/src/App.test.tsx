@@ -456,7 +456,9 @@ it("adopts a canonical song after an SSE membership merge without interrupting u
   expect(api.recordSongOpen).not.toHaveBeenCalledWith(1);
   const background = vi.mocked(api.subscribeToJob).mock.calls.find(([id]) => id === 301)![1];
   background(work(301, "Background song", { song_id: 3, status: "done" }));
-  await waitFor(() => expect(document.querySelector(".job-dock")).toHaveTextContent("Complete"));
+  merge(work(202, "New alias", { song_id: 1, status: "running", progress: { ...progress, current: "analysis" } }));
+  await waitFor(() => expect(document.querySelector(".job-dock")).toHaveTextContent("Detecting song key"));
+  expect(document.querySelector(".job-dock")).toHaveTextContent("View progress");
   expect(screen.getByRole("heading", { name: "Canonical song", level: 2 })).toBeVisible();
 });
 

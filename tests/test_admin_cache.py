@@ -531,7 +531,7 @@ def test_all_clear_invalidates_actual_song_search_artifact_cache(client):
     )
     completions = []
 
-    def complete(messages):
+    def complete(messages, schema):
         completions.append(messages)
         if len(completions) % 2:
             return '{"search":"Desired artist Desired song"}'

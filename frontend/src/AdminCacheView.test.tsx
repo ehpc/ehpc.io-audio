@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import * as api from "./api";
@@ -33,12 +33,65 @@ beforeEach(() => {
   vi.mocked(api.adminCacheRegenerations).mockResolvedValue([]);
   vi.mocked(api.regenerateAdminCache).mockResolvedValue([]);
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 const deferred = <T,>() => {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>(accept => { resolve = accept; });
   return { promise, resolve };
 };
+
+it("re-enables regeneration when a transient playback reader finishes without manual refresh", async () => {
+  vi.useFakeTimers();
+  vi.mocked(api.adminCache).mockResolvedValueOnce({ ...ready, busy: true }).mockResolvedValue(ready);
+  render(() => <AdminCacheView />);
+  await vi.advanceTimersByTimeAsync(0);
+  const regenerate = () => screen.getByRole("button", { name: "Regenerate Silver harbor" });
+  expect(regenerate()).toBeDisabled();
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(regenerate()).toBeEnabled();
+  await vi.advanceTimersByTimeAsync(9000);
+  expect(api.adminCache).toHaveBeenCalledTimes(2);
+  expect(regenerate()).toBeEnabled();
+});
+
+it("shows a failed busy refresh and waits for an explicit retry", async () => {
+  vi.useFakeTimers();
+  vi.mocked(api.adminCache)
+    .mockResolvedValueOnce({ ...ready, busy: true })
+    .mockRejectedValueOnce(new Error("Cache snapshot unavailable"))
+    .mockResolvedValue(ready);
+  render(() => <AdminCacheView />);
+  await vi.advanceTimersByTimeAsync(0);
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(screen.getByRole("alert")).toHaveTextContent("Cache snapshot unavailable");
+  expect(screen.getByRole("button", { name: "Regenerate Silver harbor" })).toBeDisabled();
+  await vi.advanceTimersByTimeAsync(9000);
+  expect(api.adminCache).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByRole("button", { name: "Refresh cache" }));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Regenerate Silver harbor" })).toBeEnabled();
+});
+
+it("does not let a late busy snapshot undo a newer manual refresh", async () => {
+  vi.useFakeTimers();
+  const background = deferred<api.AdminCache>();
+  vi.mocked(api.adminCache)
+    .mockResolvedValueOnce({ ...ready, busy: true })
+    .mockReturnValueOnce(background.promise)
+    .mockResolvedValue(ready);
+  render(() => <AdminCacheView />);
+  await vi.advanceTimersByTimeAsync(0);
+  await vi.advanceTimersByTimeAsync(3000);
+  fireEvent.click(screen.getByRole("button", { name: "Refresh cache" }));
+  await vi.advanceTimersByTimeAsync(0);
+  const regenerate = () => screen.getByRole("button", { name: "Regenerate Silver harbor" });
+  expect(regenerate()).toBeEnabled();
+  background.resolve({ ...ready, busy: true });
+  await vi.advanceTimersByTimeAsync(9000);
+  expect(regenerate()).toBeEnabled();
+  expect(api.adminCache).toHaveBeenCalledTimes(3);
+});
 
 it("tags deleted cache entries at the end without changing order within either group", async () => {
   vi.mocked(api.adminCache).mockResolvedValue({

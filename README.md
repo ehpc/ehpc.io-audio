@@ -366,10 +366,13 @@ an explicit retry and Original remains available. AI pronunciation and translati
 can be imperfect. These modes change display/copy text only: saved source lyrics,
 audio, word identities/timestamps and original TXT/ODT/JSON downloads stay intact.
 
-A fixed status dock follows the latest accepted job independently of which
-History entry is open. It distinguishes waiting in the queue from actual
-processing and reports completion or failure; **View progress**, **View result**
-or **View error** returns to that job. Its step gauge shows the current operation
+A fixed status dock tracks accepted work independently of which History entry
+is open. A processing song stays visible when more songs are queued.
+**View progress** opens the processing song; **Queue** lists the other active
+songs with their own progress and navigation. Active work is restored after a
+reload, and the next song takes over as earlier work finishes. **View result**
+or **View error** returns to the displayed completed or failed job.
+Its step gauge shows the current operation
 and completed or pending steps for the requested work, not a percentage or
 estimate of remaining time. Cached work advances only when that operation has
 actually returned. A temporarily interrupted status stream reconnects and

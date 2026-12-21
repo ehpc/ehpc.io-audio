@@ -58,8 +58,10 @@ def test_grounding_uses_only_catalog_metadata_not_model_urls():
 @pytest.mark.parametrize(
     ("text", "code"),
     [
-        ('{"status":"no_match"}', "no_match"),
-        ('{"status":"ambiguous"}', "ambiguous"),
+        ('{"status":"no_match","video_ids":[]}', "no_match"),
+        ('{"status":"ambiguous","video_ids":[]}', "ambiguous"),
+        ('{"status":"no_match"}', "invalid_model"),
+        ('{"status":"ambiguous","video_ids":["bbbbbbbbbbb"]}', "invalid_model"),
         ('{"status":"match","video_ids":["ccccccccccc"]}', "invalid_model"),
         ('{"status":"match","video_ids":[0]}', "invalid_model"),
         ('{"status":"match","video_ids":[true]}', "invalid_model"),
@@ -104,7 +106,7 @@ def test_fresh_catalog_and_versioned_inference_cache(tmp_path, monkeypatch):
     catalogs = []
     rows = [dict(candidate) for candidate in CANDIDATES]
 
-    def complete(messages):
+    def complete(messages, schema):
         prompts.append(messages)
         return next(outputs)
 
@@ -130,11 +132,35 @@ def test_fresh_catalog_and_versioned_inference_cache(tmp_path, monkeypatch):
     assert len(prompts) == 5
 
 
+def test_inference_cache_includes_response_schema(tmp_path, monkeypatch):
+    calls = []
+
+    def complete(messages, schema):
+        calls.append(schema)
+        return '{"search":"unknown song"}'
+
+    def run():
+        with pytest.raises(song_search.SearchError) as error:
+            song_search.discover("unknown song", tmp_path, complete, lambda query: [])
+        assert error.value.code == "no_match"
+
+    run()
+    run()
+    assert len(calls) == 1
+    monkeypatch.setattr(
+        song_search,
+        "EXTRACTION_SCHEMA",
+        {**song_search.EXTRACTION_SCHEMA, "description": "changed schema"},
+    )
+    run()
+    assert len(calls) == 2
+
+
 def test_no_catalog_match_skips_selection_and_invalid_inference_not_cached(tmp_path):
     outputs = iter(["not JSON", '{"search":"unknown song"}'])
     calls = []
 
-    def complete(messages):
+    def complete(messages, schema):
         calls.append(messages)
         return next(outputs)
 
@@ -167,7 +193,7 @@ def test_rewrite_cannot_poison_lyric_search_with_hallucinated_artist(tmp_path):
         song_search.discover(
             query,
             tmp_path,
-            lambda messages: '{"search":"Radiohead is this the real life"}',
+            lambda messages, schema: '{"search":"Radiohead is this the real life"}',
             catalog,
         )
     assert catalogs == []

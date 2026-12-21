@@ -24,6 +24,7 @@ interface SongSelectionOptions {
 const App: Component = () => {
   const [job, setJob] = createSignal<JobDTO | null>(null);
   const [trackedJob, setTrackedJob] = createSignal<JobDTO | null>(null);
+  const [activeJobs, setActiveJobs] = createSignal<JobDTO[]>([]);
   const [selectedId, setSelectedId] = createSignal<number | null>(null);
   const [detail, setDetail] = createSignal<SongDetail | null>(null);
   const [augmentation, setAugmentation] = createSignal<SongSummary | null>(null);
@@ -47,6 +48,11 @@ const App: Component = () => {
   const [modalOpen, setModalOpen] = createSignal(false);
   const subscriptions = new Map<number, () => void>();
   const workSnapshots = new Map<number, JobDTO>();
+  const canonicalSongs = new Map<number, number>();
+  const canonicalSong = (id: number): number => {
+    while (canonicalSongs.has(id)) id = canonicalSongs.get(id)!;
+    return id;
+  };
   const workOwners = new Map<number, number>();
   const workRefreshVersions = new Map<number, number>();
   let trackedSongId: number | null = null;
@@ -144,6 +150,7 @@ const App: Component = () => {
       if (revision !== historyRevision) return;
       const visible = songs.filter(song => !deletedSongIds.has(song.id));
       setHistory(visible);
+      for (const song of visible) for (const workId of song.active_work_ids) watchWork(workId, song.id);
       if (initial && generation === selectionGeneration && selectedId() === null && visible.length > 0) {
         selectSong(orderedHistory()[0], { acknowledge: false, userSelection: false });
       }
@@ -154,7 +161,10 @@ const App: Component = () => {
     } catch { /* Keep the last successful library listing. */ }
   };
   const adoptSong = (oldId: number, canonicalId: number) => {
+    oldId = canonicalSong(oldId);
+    canonicalId = canonicalSong(canonicalId);
     if (oldId === canonicalId) return;
+    canonicalSongs.set(oldId, canonicalId);
     for (const [workId, owner] of workOwners) if (owner === oldId) workOwners.set(workId, canonicalId);
     if (trackedSongId === oldId) trackedSongId = canonicalId;
     if (selectedId() === oldId) {
@@ -170,7 +180,9 @@ const App: Component = () => {
     try {
       const next = await getSong(id);
       if (revision !== selectedRevision || selectedId() !== id || deletedSongIds.has(id)) return;
-      selectedWorkId = next.summary.latest_work_id;
+      const workId = selectedWorkId !== null && next.summary.active_work_ids.includes(selectedWorkId)
+        ? selectedWorkId : next.summary.latest_work_id;
+      selectedWorkId = workId;
       for (const workId of next.summary.active_work_ids) watchWork(workId, id);
       setDetail(next);
       setSelectedJobRefreshError(null);
@@ -178,18 +190,17 @@ const App: Component = () => {
         if (restoringSongId === id) openedDuringRestore = acknowledgedWorkId;
         dismissCompletedJob(id, acknowledgedWorkId);
       }
-      if (refreshWork || job()?.id !== next.summary.latest_work_id) {
-        const workId = next.summary.latest_work_id;
+      if (refreshWork || job()?.id !== workId) {
         const selection = selectionGeneration;
         const previousSnapshot = workSnapshots.get(workId);
         const workVersion = (workRefreshVersions.get(workId) ?? 0) + 1;
         workRefreshVersions.set(workId, workVersion);
         void getJob(workId).then(work => {
-          if (selection !== selectionGeneration || selectedId() !== id || detail()?.summary.latest_work_id !== workId || workRefreshVersions.get(workId) !== workVersion) return;
+          if (selection !== selectionGeneration || selectedId() !== id || selectedWorkId !== workId || workRefreshVersions.get(workId) !== workVersion) return;
           const currentSnapshot = workSnapshots.get(workId);
           const latest = currentSnapshot !== previousSnapshot ? currentSnapshot! : work;
           workSnapshots.set(workId, latest);
-          if (latest.song_id != null && latest.song_id !== id) adoptSong(id, latest.song_id);
+          if (latest.song_id != null && canonicalSong(latest.song_id) !== id) adoptSong(id, latest.song_id);
           setJob(latest);
           if (trackedJob()?.id === workId) setTrackedJob(latest);
         }).catch(() => {});
@@ -203,26 +214,51 @@ const App: Component = () => {
         try {
           const latest = await getJob(workId);
           if (revision !== selectedRevision || selectedId() !== id) return;
-          if (latest.song_id != null && latest.song_id !== id) { adoptSong(id, latest.song_id); return; }
+          if (latest.song_id != null && canonicalSong(latest.song_id) !== id) { adoptSong(id, latest.song_id); return; }
         } catch { /* Preserve the original refresh error. */ }
       }
       setSelectedJobRefreshError(`Could not refresh this song. ${error instanceof Error ? error.message : ""}`);
     }
   };
 
+  const updateActiveWork = (next: JobDTO, owner: number) => {
+    const previous = trackedJob();
+    const jobs = activeJobs().filter(item => item.id !== next.id);
+    if (next.status === "queued" || next.status === "running") {
+      const index = activeJobs().findIndex(item => item.id === next.id);
+      if (index < 0) jobs.push(next);
+      else jobs.splice(Math.min(index, jobs.length), 0, next);
+    }
+    jobs.sort((a, b) => {
+      if (a.status !== b.status) return a.status === "running" ? -1 : 1;
+      return a.status === "queued" ? (a.position ?? Number.MAX_SAFE_INTEGER) - (b.position ?? Number.MAX_SAFE_INTEGER) : 0;
+    });
+    setActiveJobs(jobs);
+    const primary = jobs[0];
+    if (primary) {
+      trackedSongId = workOwners.get(primary.id) ?? primary.song_id;
+      setTrackedJob(primary);
+    } else if (previous?.id === next.id) {
+      trackedSongId = owner;
+      setTrackedJob(next);
+    }
+  };
+
   const watchWork = (workId: number, songId: number) => {
-    workOwners.set(workId, songId);
     if (subscriptions.has(workId)) return;
+    workOwners.set(workId, canonicalSong(songId));
+    if (workSnapshots.get(workId)?.status === "done" || workSnapshots.get(workId)?.status === "failed") return;
     let valid = true;
     let version = 0;
     const apply = (next: JobDTO) => {
       const owner = workOwners.get(workId) ?? songId;
       if (!valid || next.id !== workId || deletedSongIds.has(owner)) return;
-      if (next.song_id != null && next.song_id !== owner) adoptSong(owner, next.song_id);
+      if (next.song_id != null && canonicalSong(next.song_id) !== owner) adoptSong(owner, next.song_id);
       const canonicalId = workOwners.get(workId) ?? owner;
       version++;
       workSnapshots.set(workId, next);
       if (selectedId() === canonicalId && job()?.id === workId) setJob(next);
+      updateActiveWork(next, canonicalId);
       if (trackedJob()?.id === workId) setTrackedJob(next);
       if (next.status === "done" || next.status === "failed") {
         subscriptions.delete(workId);
@@ -239,6 +275,8 @@ const App: Component = () => {
       } catch { /* Retain the last known state. */ }
     });
     subscriptions.set(workId, () => { valid = false; close(); });
+    const previous = version;
+    void getJob(workId).then(snapshot => { if (valid && version === previous) apply(snapshot); }).catch(() => {});
   };
   const sourceRefreshes = new Set<string>();
   const refreshLyricSources = (current: JobDTO) => {
@@ -330,15 +368,14 @@ const App: Component = () => {
     void refreshSelectedSong(song.id, options.scroll ? ++historyScrollToken : undefined, true, acknowledgedWorkId);
     for (const workId of song.active_work_ids) watchWork(workId, song.id);
   };
-  const viewTrackedJob = () => {
-    const tracked = trackedJob();
-    const songId = trackedSongId;
+  const viewJob = (tracked: JobDTO, songId: number) => {
     const selection = selectionGeneration;
-    if (!tracked || songId === null) return;
     const open = (song: SongSummary) => {
-      if (selection !== selectionGeneration || trackedSongId !== songId || trackedJob()?.id !== tracked.id) return;
+      if (selection !== selectionGeneration || deletedSongIds.has(songId) ||
+        (trackedJob()?.id !== tracked.id && !activeJobs().some(item => item.id === tracked.id))) return;
       selectSong(song);
-      setJob(tracked);
+      selectedWorkId = tracked.id;
+      setJob(workSnapshots.get(tracked.id) ?? tracked);
       setTab("workspace");
       if (libraryOpen()) { viewingFromLibrary = true; selectedFromLibrary = false; setLibraryOpen(false); }
       else requestAnimationFrame(() => { progressTarget?.scrollIntoView({ block: "start", behavior: "auto" }); progressTarget?.focus({ preventScroll: true }); });
@@ -346,6 +383,10 @@ const App: Component = () => {
     const song = history().find(item => item.id === songId);
     if (song) open(song);
     else void getSong(songId).then(result => open(result.summary)).catch(() => setSelectedJobRefreshError("Could not open the tracked song."));
+  };
+  const viewTrackedJob = () => {
+    const tracked = trackedJob();
+    if (tracked && trackedSongId !== null) viewJob(tracked, trackedSongId);
   };
   onMount(() => {
     const generation = selectionGeneration;
@@ -359,9 +400,13 @@ const App: Component = () => {
         if (openedDuringRestore === latest.id && latest.status === "done") rememberDismissedJob(latest.id);
         restoringSongId = null;
         if (!trackedJob() && !(latest.status === "done" && (openedDuringRestore === latest.id || isDismissedJob(latest.id)))) {
-          setTrackedJob(latest);
           trackedSongId = current.id;
-          if (latest.status === "queued" || latest.status === "running") watchWork(latest.id, current.id);
+          setTrackedJob(latest);
+          if (latest.status === "queued" || latest.status === "running") {
+            workSnapshots.set(latest.id, latest);
+            updateActiveWork(latest, current.id);
+            watchWork(latest.id, current.id);
+          }
         }
       } catch { restoringSongId = null; /* Retain the independently loaded history selection. */ }
     })();
@@ -382,9 +427,15 @@ const App: Component = () => {
       void refreshSelectedSong(songId);
     }
     if (newJob) {
-      trackedSongId = songId;
-      setTrackedJob(newJob);
-      if (newJob.status === "queued" || newJob.status === "running") watchWork(newJob.id, songId);
+      workOwners.set(newJob.id, songId);
+      workSnapshots.set(newJob.id, newJob);
+      if (newJob.status === "queued" || newJob.status === "running") {
+        updateActiveWork(newJob, songId);
+        watchWork(newJob.id, songId);
+      } else if (activeJobs().length === 0) {
+        trackedSongId = songId;
+        setTrackedJob(newJob);
+      }
     }
     void refreshHistory();
   };
@@ -434,6 +485,18 @@ const App: Component = () => {
     deletedSongIds.add(id);
     historyRevision++;
     setHistory(items => items.filter(item => item.id !== id));
+    const remaining = activeJobs().filter(item => workOwners.get(item.id) !== id);
+    for (const [workId, owner] of workOwners) if (owner === id) {
+      subscriptions.get(workId)?.();
+      subscriptions.delete(workId);
+      workOwners.delete(workId);
+    }
+    setActiveJobs(remaining);
+    if (trackedSongId === id && remaining.length) {
+      const primary = remaining[0];
+      trackedSongId = workOwners.get(primary.id) ?? primary.song_id;
+      setTrackedJob(primary);
+    }
     if (trackedSongId === id) { setTrackedJob(null); trackedSongId = null; }
     if (selectedId() === id) onReset();
   };
@@ -558,7 +621,10 @@ const App: Component = () => {
 
       </div>
       <OutputsNavigation targets={outputTargets()} visible={tab() === "workspace" && !libraryOpen() && !modalOpen()} />
-      <Show when={trackedJob()}>{tracked => <JobStatusDock job={tracked()} onView={viewTrackedJob} onDismiss={dismissTrackedCompletion} />}</Show>
+      <Show when={trackedJob()}>{tracked => <JobStatusDock job={tracked()} jobs={activeJobs()} onView={viewTrackedJob} onViewJob={item => {
+        const owner = workOwners.get(item.id) ?? item.song_id;
+        if (owner !== null) viewJob(item, owner);
+      }} onDismiss={dismissTrackedCompletion} />}</Show>
     </main>
   );
 };

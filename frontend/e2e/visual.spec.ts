@@ -68,6 +68,27 @@ with db._session() as c:
     c.execute("UPDATE jobs SET title=?,created_at=? WHERE id=?",("Queued visual fixture song",1767268800,work_id))
 print(json.dumps([song_id,work_id]))
 `;
+
+type OwnedDockFixture = { songId: number; workId: number; status: "queued" | "running"; title: string };
+function cleanupDockFixtures(owner: string, fixtures: OwnedDockFixture[]) {
+  execFileSync('uv', ['run', 'python', '-c', String.raw`
+import json,sys
+from backend import config, db
+assert config.QUEUE_CONCURRENCY == 0
+with db._session() as c:
+    for fixture in json.loads(sys.argv[2]):
+        assert c.execute(
+            "SELECT 1 FROM jobs WHERE id=? AND session_id=? AND status=? AND title=?",
+            (fixture["workId"], sys.argv[1], fixture["status"], fixture["title"]),
+        ).fetchone()
+        c.execute("DELETE FROM library_song_jobs WHERE job_id=?", (fixture["workId"],))
+        c.execute("DELETE FROM library_song_sources WHERE song_id=?", (fixture["songId"],))
+        c.execute("DELETE FROM library_songs WHERE id=?", (fixture["songId"],))
+        c.execute("DELETE FROM jobs WHERE id=?", (fixture["workId"],))
+`, owner, JSON.stringify(fixtures)], {
+    cwd: process.env.E2E_REPO_ROOT!, env: { ...process.env, DATA_DIR: process.env.E2E_DATA_DIR! },
+  });
+}
 for (const viewport of [mobile, desktop]) {
   test(`queued job dock ${viewport.width}`, async ({ page }, info) => {
     await page.setViewportSize(viewport);
@@ -95,19 +116,7 @@ for (const viewport of [mobile, desktop]) {
       await compare(dock, info, `queued-job-dock-${viewport.width}.png`);
     } finally {
       await page.goto('about:blank');
-      execFileSync('uv', ['run', 'python', '-c', String.raw`
-import sys
-from backend import config, db
-assert config.QUEUE_CONCURRENCY == 0
-with db._session() as c:
-    assert c.execute("SELECT 1 FROM jobs WHERE id=? AND session_id=? AND status='queued' AND title='Queued visual fixture song'", (int(sys.argv[1]), sys.argv[2])).fetchone()
-    c.execute("DELETE FROM library_song_jobs WHERE job_id=?", (int(sys.argv[1]),))
-    c.execute("DELETE FROM library_song_sources WHERE song_id=?", (int(sys.argv[3]),))
-    c.execute("DELETE FROM library_songs WHERE id=?", (int(sys.argv[3]),))
-    c.execute("DELETE FROM jobs WHERE id=?", (int(sys.argv[1]),))
-`, String(id), identity.id, String(songId)], {
-        cwd: process.env.E2E_REPO_ROOT!, env: { ...process.env, DATA_DIR: process.env.E2E_DATA_DIR! },
-      });
+      cleanupDockFixtures(identity.id, [{ songId, workId: id, status: "queued", title: "Queued visual fixture song" }]);
     }
   });
 }
@@ -165,22 +174,38 @@ for (const viewport of [mobile, desktop]) {
       await compare(progress, info, `expanded-progress-gauge-${viewport.width}.png`);
     } finally {
       await page.goto('about:blank');
-      execFileSync('uv', ['run', 'python', '-c', String.raw`
-import sys
-from backend import config, db
-assert config.QUEUE_CONCURRENCY == 0
-with db._session() as c:
-    assert c.execute("SELECT 1 FROM jobs WHERE id=? AND session_id=? AND status='running' AND title='Expanded visual fixture song'", (int(sys.argv[1]), sys.argv[2])).fetchone()
-    c.execute("DELETE FROM library_song_jobs WHERE job_id=?", (int(sys.argv[1]),))
-    c.execute("DELETE FROM library_song_sources WHERE song_id=?", (int(sys.argv[3]),))
-    c.execute("DELETE FROM library_songs WHERE id=?", (int(sys.argv[3]),))
-    c.execute("DELETE FROM jobs WHERE id=?", (int(sys.argv[1]),))
-`, String(id), identity.id, String(songId)], {
-        cwd: process.env.E2E_REPO_ROOT!, env: { ...process.env, DATA_DIR: process.env.E2E_DATA_DIR! },
-      });
+      cleanupDockFixtures(identity.id, [{ songId, workId: id, status: "running", title: "Expanded visual fixture song" }]);
     }
   });
 }
+
+test("multiple-song progress dock remains readable on mobile", async ({ page }, info) => {
+  await page.setViewportSize(mobile);
+  const identity = await (await page.request.get('/api/auth/me')).json() as { id: string };
+  const fixtures: OwnedDockFixture[] = [];
+  try {
+    for (const [script, status, title] of [
+      [seedExpandedProgress, "running", "Expanded visual fixture song"],
+      [seedQueuedDock, "queued", "Queued visual fixture song"],
+    ] as const) {
+      const [songId, workId] = JSON.parse(execFileSync('uv', ['run', 'python', '-c', script, identity.id], {
+        cwd: process.env.E2E_REPO_ROOT!, env: { ...process.env, DATA_DIR: process.env.E2E_DATA_DIR! }, encoding: 'utf8',
+      }).trim()) as [number, number];
+      fixtures.push({ songId, workId, status, title });
+    }
+    await page.goto('/');
+    const dock = page.locator('.job-dock');
+    await expect(dock).toContainText("Expanded visual fixture song");
+    await dock.getByRole("button", { name: "Queue (2)", exact: true }).click();
+    await expect(dock.locator(".job-dock-queue-item").first()).toContainText("Expanded visual fixture song");
+    await expect(dock.getByText("Queued visual fixture song", { exact: true })).toBeVisible();
+    await expect(dock.getByRole("button", { name: "View progress", exact: true })).toBeVisible();
+    await compare(dock, info, "multiple-song-progress-dock-390.png");
+  } finally {
+    await page.goto('about:blank');
+    cleanupDockFixtures(identity.id, fixtures);
+  }
+});
 
 // Fixed, synthetic metadata in the isolated database exercises the actual admin
 // activity UI without sending searches, mail, or inference requests.

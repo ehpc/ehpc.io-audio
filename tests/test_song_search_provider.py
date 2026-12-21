@@ -53,8 +53,9 @@ def provider_http(monkeypatch):
 
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
-            self.rfile.read(int(self.headers["Content-Length"]))
-            received.append(None)
+            received.append(
+                json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            )
             status, payload, *headers = responses.popleft()
             encoded = (
                 payload if isinstance(payload, bytes) else json.dumps(payload).encode()
@@ -131,6 +132,67 @@ def test_provider_grounding_cache_and_model_dependency_invalidation(
     assert len(received) == 6
 
 
+def test_journey_selection_schema_is_grounded_in_current_catalog(
+    tmp_path, provider_http
+):
+    responses, received = provider_http
+    candidates = [
+        dict(
+            CANDIDATES[1],
+            video_id="aaaaaaaaaaa",
+            title="Separate Ways",
+            artists=["Journey"],
+        ),
+        dict(
+            CANDIDATES[1],
+            video_id="bbbbbbbbbbb",
+            title="Separate Ways",
+            artists=["Journey"],
+        ),
+    ]
+    responses.extend(
+        [
+            (200, completion('{"search":"journey separate ways"}')),
+            (
+                200,
+                completion(
+                    '{"status":"match","video_ids":["aaaaaaaaaaa","bbbbbbbbbbb"]}'
+                ),
+            ),
+        ]
+    )
+    songs = song_search.discover(
+        "journey separate ways",
+        tmp_path,
+        song_search.generate,
+        lambda query: candidates,
+    )
+    assert {song["url"] for song in songs} == {
+        "https://music.youtube.com/watch?v=aaaaaaaaaaa",
+        "https://music.youtube.com/watch?v=bbbbbbbbbbb",
+    }
+    extraction, selection = received
+    for request in received:
+        assert request["provider"]["require_parameters"] is True
+        assert request["response_format"]["type"] == "json_schema"
+        assert request["response_format"]["json_schema"]["strict"] is True
+    schema = extraction["response_format"]["json_schema"]["schema"]
+    assert schema == {
+        "type": "object",
+        "properties": {"search": {"type": "string"}},
+        "required": ["search"],
+        "additionalProperties": False,
+    }
+    schema = selection["response_format"]["json_schema"]["schema"]
+    assert schema["additionalProperties"] is False
+    assert set(schema["required"]) == {"status", "video_ids"}
+    assert schema["properties"]["status"]["enum"] == ["match", "no_match", "ambiguous"]
+    ids = schema["properties"]["video_ids"]
+    assert ids["maxItems"] == song_search.CANDIDATE_LIMIT
+    assert ids["items"]["enum"] == ["aaaaaaaaaaa", "bbbbbbbbbbb"]
+    assert "invented_id" not in ids["items"]["enum"]
+
+
 @pytest.mark.parametrize(
     ("status", "payload", "code"),
     [
@@ -173,8 +235,8 @@ def test_provider_failures_publish_nothing_and_do_not_expose_response(
     ("selection", "code"),
     [
         ('{"status":"match","video_ids":["invented_id"]}', "invalid_model"),
-        ('{"status":"no_match"}', "no_match"),
-        ('{"status":"ambiguous"}', "ambiguous"),
+        ('{"status":"no_match","video_ids":[]}', "no_match"),
+        ('{"status":"ambiguous","video_ids":[]}', "ambiguous"),
     ],
 )
 def test_provider_selection_still_requires_actual_catalog_match(

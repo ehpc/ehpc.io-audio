@@ -16,6 +16,10 @@ import { Card, CardContent } from "~/components/card";
 type Target = { ids: string[]; label: string } | { all: true; label: string };
 type RegenerationTarget = { songs: AdminCacheSong[] };
 const REGEN_POLL_INTERVAL_MS = 3_000;
+// Active source readers (including the automatic song preload) make a snapshot
+// busy only while they run; re-check so a transient lease does not latch the
+// action buttons until a manual refresh.
+const BUSY_POLL_INTERVAL_MS = 3_000;
 
 const statusLabel = (operation: SongRegeneration) => {
   if (operation.status === "queued") return "Queued";
@@ -48,21 +52,44 @@ const AdminCacheView: Component = () => {
   const [refreshingRegenerations, setRefreshingRegenerations] = createSignal(false);
   const [regenerationStatusError, setRegenerationStatusError] = createSignal<string | null>(null);
   let statusTimer: ReturnType<typeof setTimeout> | undefined;
+  let busyTimer: ReturnType<typeof setTimeout> | undefined;
   let statusRequestActive = false;
   let regenerationRevision = 0;
+  let cacheRevision = 0;
   let disposed = false;
 
-  const load = async () => {
-    setLoading(true);
-    setError(null);
+  const scheduleBusyRefresh = () => {
+    clearTimeout(busyTimer);
+    busyTimer = undefined;
+    if (!disposed && cache()?.busy) {
+      busyTimer = setTimeout(() => {
+        busyTimer = undefined;
+        if (!disposed) void load(true);
+      }, BUSY_POLL_INTERVAL_MS);
+    }
+  };
+  const load = async (background = false) => {
+    if (disposed) return;
+    clearTimeout(busyTimer);
+    busyTimer = undefined;
+    const requestRevision = ++cacheRevision;
+    if (!background) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const result = await adminCache();
+      if (disposed || requestRevision !== cacheRevision) return;
       setCache(result);
+      setError(null);
       setSelected(current => current.filter(id => result.songs.some(song => song.id === id)));
+      scheduleBusyRefresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load cached songs.");
+      if (!disposed && requestRevision === cacheRevision) {
+        setError(err instanceof Error ? err.message : "Could not load cached songs.");
+      }
     } finally {
-      setLoading(false);
+      if (!disposed && requestRevision === cacheRevision && !background) setLoading(false);
     }
   };
   const operationActive = (operation: SongRegeneration) => operation.status === "queued"
@@ -108,6 +135,7 @@ const AdminCacheView: Component = () => {
   onCleanup(() => {
     disposed = true;
     clearTimeout(statusTimer);
+    clearTimeout(busyTimer);
   });
   onMount(() => {
     void load();
@@ -170,7 +198,7 @@ const AdminCacheView: Component = () => {
     <section aria-label="Cached songs" class="space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h2 class="text-lg font-semibold">Cached songs</h2>
-        <Button type="button" variant="outline" size="sm" class="min-h-11" disabled={loading() || clearing() || regenerating()} onClick={load}>Refresh cache</Button>
+        <Button type="button" variant="outline" size="sm" class="min-h-11" disabled={loading() || clearing() || regenerating()} onClick={() => void load()}>Refresh cache</Button>
       </div>
       <p class="text-sm text-muted-foreground">Manage reusable processing data. Saved jobs and downloads are not removed.</p>
       <Show when={loading()}><p role="status" class="text-sm">Loading cached songs...</p></Show>

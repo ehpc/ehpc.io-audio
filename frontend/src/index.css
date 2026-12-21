@@ -267,6 +267,11 @@ html:has(.job-dock), html:has(.outputs-navigation:not([hidden])), html:has(.outp
 .job-dock button { flex: none; min-height: 44px; padding: 8px 12px; color: #d4edac; border: 1px solid #78964f; border-radius: 7px; background: #263521; }
 .job-dock button:focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: 3px; }
 .job-dock .job-dock-dismiss { min-width: 44px; padding: 8px; font-size: 22px; line-height: 1; }
+.job-dock:has(.job-dock-queue), .job-dock:has([aria-controls="job-dock-queue"]) { flex-wrap: wrap; }
+.job-dock-queue { flex-basis: 100%; display: flex; flex-direction: column; gap: 6px; max-height: min(40vh, 300px); overflow-y: auto; }
+.job-dock .job-dock-queue-item { display: flex; flex-direction: column; align-items: stretch; gap: 4px; width: 100%; min-width: 0; text-align: left; }
+.job-dock-queue-item strong { overflow-wrap: anywhere; }
+.job-dock-queue-item span { color: #b7c5b0; font-size: 12px; }
 .job-dock-spinner, .job-dock-mark { flex: none; width: 22px; height: 22px; }
 .job-dock-spinner { border: 3px solid #526248; border-top-color: #c5ee87; border-radius: 50%; animation: job-dock-spin 1s linear infinite; }
 .job-dock-mark { color: #c5ee87; text-align: center; }

@@ -203,7 +203,7 @@ def test_changed_popularity_and_artwork_reuse_relevance_inference(
     completions = 0
     rows = version_rows[:2]
 
-    def complete(messages):
+    def complete(messages, schema):
         nonlocal completions
         completions += 1
         return next(outputs)

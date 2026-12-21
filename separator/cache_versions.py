@@ -102,5 +102,5 @@ STRUCTURE_PACKAGES = ("torch", "torchaudio", "transformers", "muq", "librosa", "
 PITCH_PACKAGES = ("torch", "muscriptor", "numpy", "einops", "safetensors", "soundfile")
 
 # Independent discovery producer; never invalidates audio/ASR artifacts.
-SONG_SEARCH = "openrouter-chat-json-temp0-tokens256-no-reasoning-song-versions-plays-v3"
+SONG_SEARCH = "openrouter-chat-json-temp0-tokens256-no-reasoning-song-versions-plays-v4"
 SONG_MODEL = "z-ai/glm-4.7-flash"

@@ -1,4 +1,4 @@
-import { createEffect, createSignal, onCleanup, onMount, Show, type Component } from "solid-js";
+import { createEffect, createSignal, For, onCleanup, onMount, Show, type Component } from "solid-js";
 import { jobLabel, type JobDTO } from "~/api";
 import JobSteps, { phaseLabels } from "./JobSteps";
 import { Tooltip, TooltipTrigger } from "~/components/tooltip";
@@ -9,10 +9,11 @@ interface DismissGesture {
   startY: number;
 }
 
-const JobStatusDock: Component<{ job: JobDTO; onView: () => void; onDismiss: () => void }> = (props) => {
+const JobStatusDock: Component<{ job: JobDTO; jobs: JobDTO[]; onView: () => void; onViewJob: (job: JobDTO) => void; onDismiss: () => void }> = (props) => {
   let dock: HTMLDivElement | undefined;
   let gesture: DismissGesture | undefined;
   const [dragX, setDragX] = createSignal(0);
+  const [expanded, setExpanded] = createSignal(false);
   const dismissible = () => props.job.status === "done";
   const resetGesture = () => {
     const pointerId = gesture?.pointerId;
@@ -72,6 +73,22 @@ const JobStatusDock: Component<{ job: JobDTO; onView: () => void; onDismiss: () 
         <Show when={props.job.status !== "failed"} fallback={<div class="job-steps-placeholder" aria-hidden="true" />}><JobSteps job={props.job} compact /></Show>
       </div>
       <button type="button" onClick={props.onView}>{active() ? "View progress" : props.job.status === "done" ? "View result" : "View error"}</button>
+      <Show when={props.jobs.length > 1}>
+        <button type="button" aria-expanded={expanded()} aria-controls="job-dock-queue" onClick={() => setExpanded(!expanded())}>
+          {expanded() ? "Hide queue" : `Queue (${props.jobs.length})`}
+        </button>
+        <Show when={expanded()}>
+          <div id="job-dock-queue" class="job-dock-queue" aria-label="Active songs">
+            <For each={props.jobs}>{item =>
+              <button type="button" class="job-dock-queue-item" onClick={() => { props.onViewJob(item); setExpanded(false); }}>
+                <strong>{jobLabel(item)}</strong>
+                <span>{item.status === "queued" ? "Queued · Waiting to start" : item.progress.current ? phaseLabels[item.progress.current] : "Processing audio"}</span>
+                <JobSteps job={item} compact />
+              </button>
+            }</For>
+          </div>
+        </Show>
+      </Show>
       <Show when={dismissible()}>
         <button type="button" class="job-dock-dismiss" aria-label="Dismiss completed song notification" onClick={props.onDismiss}>×</button>
       </Show>

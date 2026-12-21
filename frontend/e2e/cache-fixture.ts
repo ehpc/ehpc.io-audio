@@ -1,5 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 // Writes real indexed cache artifacts only inside the isolated E2E data directory.
 export function seedCachedSongs() {
@@ -41,8 +43,12 @@ export type SongRegenerationFixture = {
 // Creates two real completed source jobs owned by the isolated admin and
 // outsider accounts. No inference worker is started.
 export function seedSongRegenerationFixture(): SongRegenerationFixture {
-  if (!process.env.E2E_DATA_DIR || !process.env.E2E_REPO_ROOT) throw new Error('Isolated E2E data directory required.');
+  if (!process.env.E2E_DATA_DIR || !process.env.E2E_REPO_ROOT || !process.env.E2E_FIXTURE_DIR) throw new Error('Isolated E2E data directory required.');
   const cacheIdentity = randomBytes(16).toString('hex');
+  // Opening the song in the browser automatically preloads
+  // /api/jobs/{id}/original?playback=1, so the fixture source must be real
+  // playable audio that listening-copy preparation accepts.
+  const audio = readFileSync(resolve(process.env.E2E_FIXTURE_DIR, 'tone-fixture.wav'));
   const output = execFileSync('uv', ['run', 'python', '-c', String.raw`
 import hashlib, json, os, sys
 from backend import auth_store, cache_catalog, config, db
@@ -55,7 +61,8 @@ owners = [
     auth_store.authenticate(os.environ['E2E_AUTH_OUTSIDER_SESSION']),
 ]
 assert all(owners)
-audio = b'synthetic regeneration source ' + sys.argv[1].encode()
+audio = sys.stdin.buffer.read()
+assert len(audio) > 44 and audio[:4] == b'RIFF' and audio[8:12] == b'WAVE'
 title = 'In-place fixture song'
 cache_name = cache_key('song-regeneration-ui-fixture', sys.argv[1])
 with cache_catalog.capture() as recorder:
@@ -92,7 +99,7 @@ print(json.dumps({
     'songId': song_id, 'sourceJobIds': source_jobs, 'sourceSongIds': source_songs, 'title': title,
     'sourceDigest': source_digest, 'cachePaths': [f'keys/{cache_name}.bin'],
 }))
-` , cacheIdentity], { cwd: process.env.E2E_REPO_ROOT, env: { ...process.env, DATA_DIR: process.env.E2E_DATA_DIR } });
+` , cacheIdentity], { cwd: process.env.E2E_REPO_ROOT, env: { ...process.env, DATA_DIR: process.env.E2E_DATA_DIR }, input: audio });
   return JSON.parse(output.toString()) as SongRegenerationFixture;
 }
 
@@ -211,10 +218,18 @@ with cache_catalog._connection() as conn:
         conn.execute('DELETE FROM paths WHERE digest=? AND path=?', (digest,relative))
         conn.execute('DELETE FROM complete_paths WHERE path=?', (relative,))
         conn.execute('DELETE FROM source_fingerprints WHERE path=?', (relative,))
+    remaining = [row[0] for row in conn.execute('SELECT path FROM paths WHERE digest=?', (digest,)).fetchall()]
+    playback = [relative for relative in remaining if re.fullmatch(r'playback/[0-9a-f]{64}\.(?:json|mp4)', relative)]
+    assert len(playback) == len(remaining), remaining
+    for relative in playback:
+        conn.execute('DELETE FROM paths WHERE digest=? AND path=?', (digest,relative))
+        conn.execute('DELETE FROM complete_paths WHERE path=?', (relative,))
+        conn.execute('DELETE FROM source_fingerprints WHERE path=?', (relative,))
+        conn.execute('DELETE FROM dependencies WHERE parent=?', (relative,))
     assert not conn.execute('SELECT 1 FROM paths WHERE digest=?', (digest,)).fetchone()
     conn.execute('DELETE FROM retained_songs WHERE digest=?', (digest,))
     conn.execute('DELETE FROM songs WHERE id=? AND digest=?', (fixture['songId'],digest))
-for relative in paths:
+for relative in paths + playback:
     target = config.DATA_DIR / 'artifacts' / relative
     for path in (target, target.with_suffix('.lock')):
         if path.is_symlink():
