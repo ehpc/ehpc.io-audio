@@ -865,6 +865,8 @@ sys.stdout.buffer.write(result.read_bytes())
       await less.click();
       await expect(dialog.getByText('80% vocals', { exact: true })).toBeVisible();
       await dialog.screenshot({ path: info.outputPath(`timing-80-${viewport.width}.png`), animations: 'disabled' });
+      // Pause through the transport after any native drift resynchronization.
+      await dialog.getByRole('button', { name: 'Pause', exact: true }).click();
       await seekNative(player, 6.25);
       await dialog.getByRole('button', { name: 'Play', exact: true }).click();
       await expect.poll(() => vocal.evaluate((audio: HTMLAudioElement) => !audio.paused && audio.muted)).toBe(true);
@@ -873,6 +875,7 @@ sys.stdout.buffer.write(result.read_bytes())
       await masterAdvances();
       await setHidden(false);
       await expect.poll(() => vocal.evaluate((audio: HTMLAudioElement) => !audio.paused)).toBe(true);
+      await dialog.getByRole('button', { name: 'Pause', exact: true }).click();
       await seekNative(player, 3.25);
       await dialog.getByRole('button', { name: 'Play', exact: true }).click();
       await expect.poll(() => vocal.evaluate((audio: HTMLAudioElement) => !audio.paused && !audio.muted)).toBe(true);
@@ -893,12 +896,14 @@ sys.stdout.buffer.write(result.read_bytes())
       const more = dialog.getByRole('button', { name: 'More hints', exact: true });
       await more.click();
       await expect(dialog.getByText('20% vocals', { exact: true })).toBeVisible();
+      await dialog.getByRole('button', { name: 'Pause', exact: true }).click();
       await seekNative(player, 4.25);
       await dialog.getByRole('button', { name: 'Play', exact: true }).click();
       await expect.poll(() => player.evaluate(audio => audio.currentTime)).toBeGreaterThan(4.3);
       await expect.poll(() => vocal.evaluate((audio: HTMLAudioElement) => audio.muted)).toBe(true);
       await more.click();
       await expect(dialog.getByText('40% vocals', { exact: true })).toBeVisible();
+      await dialog.getByRole('button', { name: 'Pause', exact: true }).click();
       await seekNative(player, 3.25);
       await dialog.getByRole('button', { name: 'Play', exact: true }).click();
       await expect.poll(() => vocal.evaluate((audio: HTMLAudioElement) => !audio.paused && !audio.muted)).toBe(true);
