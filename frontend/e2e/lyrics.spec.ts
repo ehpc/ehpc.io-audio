@@ -95,7 +95,6 @@ test('real speech lyrics render and download in Results and History on the origi
   expect(lyricsOnly.manifest).toEqual([]);
   expect(lyricsOnly.has_original).toBe(true);
   const lyricsOnlyTxt = await assertTranscriptAndDownload(page, lyricsOnly);
-  const transcriptText = lyricsOnly.transcript!.timestamped_text;
   const desktopScreenshot = info.outputPath('lyrics-results-desktop.png');
   await page.screenshot({ path: desktopScreenshot, fullPage: true });
   await info.attach('lyrics-results-desktop', { path: desktopScreenshot, contentType: 'image/png' });
@@ -139,9 +138,9 @@ test('real speech lyrics render and download in Results and History on the origi
   await expect(resultTranscript.getByLabel('Timestamped lyrics', { exact: true })).toContainText(/my fellow americans/i);
   await page.getByRole('button', { name: /^Library/ }).click();
   await historyCard.getByRole('button', { name: jobLabel(detail.summary), exact: true }).click();
-  resultTranscript = page.getByRole('heading', { name: jobLabel(lyricsOnly), exact: true }).locator('../..').getByLabel('Lyrics transcript');
+  resultTranscript = page.getByRole('heading', { name: jobLabel(visibleLyrics), exact: true }).locator('../..').getByLabel('Lyrics transcript');
   await expect(resultTranscript.getByLabel('Timestamped lyrics', { exact: true })).toBeVisible();
-  await expect(resultTranscript.getByLabel('Timestamped lyrics', { exact: true })).toContainText(/my fellow americans/i);
+  await expect(resultTranscript.getByLabel('Timestamped lyrics', { exact: true })).toHaveText(visibleLyrics.transcript!.timestamped_text);
   const historyDownloadPromise = page.waitForEvent('download');
   await resultTranscript.getByRole('link', { name: 'Download timestamped TXT' }).click();
   const historyDownload = await historyDownloadPromise;
@@ -149,7 +148,7 @@ test('real speech lyrics render and download in Results and History on the origi
   const historyDownloadPath = await historyDownload.path();
   expect(historyDownloadPath).not.toBeNull();
   const historyDownloadBytes = await readFile(historyDownloadPath!);
-  expect(historyDownloadBytes.toString('utf8')).toBe(transcriptText);
+  expect(historyDownloadBytes.toString('utf8')).toBe(visibleLyrics.transcript!.timestamped_text);
   const proofPath = info.outputPath('lyrics-proof.json');
   await writeFile(proofPath, JSON.stringify({
     fixture: { filename: 'jfk.flac', sha256: JFK_SHA256 },
