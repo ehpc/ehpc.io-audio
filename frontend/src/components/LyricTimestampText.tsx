@@ -28,7 +28,7 @@ const LyricTimestampText: Component<{ text: string; wideCharacters?: string; onS
     return result;
   };
   return <For each={parts()}>{part => part.seconds !== undefined
-    ? <button type="button" class="text-primary underline underline-offset-2 disabled:cursor-not-allowed disabled:text-muted-foreground" disabled={!props.onSeek} title={props.onSeek ? "Go to karaoke" : props.unavailable ?? "Karaoke is unavailable"} aria-label={`${part.text} — ${props.onSeek ? "go to karaoke" : props.unavailable ?? "karaoke unavailable"}`} onClick={() => props.onSeek?.(part.seconds!)}>{part.text}</button>
+    ? <button type="button" style={{ "min-height": "0" }} class="text-primary underline underline-offset-2 disabled:cursor-not-allowed disabled:text-muted-foreground" disabled={!props.onSeek} title={props.onSeek ? "Go to karaoke" : props.unavailable ?? "Karaoke is unavailable"} aria-label={`${part.text} — ${props.onSeek ? "go to karaoke" : props.unavailable ?? "karaoke unavailable"}`} onClick={() => props.onSeek?.(part.seconds!)}>{part.text}</button>
     : part.wide ? <span style={{ display: "inline-block", width: "2ch" }}>{part.text}</span> : part.text}</For>;
 };
 export default LyricTimestampText;
