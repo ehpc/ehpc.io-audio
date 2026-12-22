@@ -6,6 +6,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { test as authenticatedTest } from './auth-fixture';
+import { deleteIdleSongFixture } from './song-cleanup';
 
 // These layout cases intercept API traffic and never enqueue a real job.
 for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844 }, { width: 320, height: 844 }]) {
@@ -486,18 +487,7 @@ db.mark_done(job.id,[],None)
     releaseAnalysis.resolve();
     await page.goto('about:blank');
     for (const id of createdIds) {
-      // Only this song's playback lease matters; other users can still have queued work.
-      const deadline = Date.now() + 5000;
-      for (;;) {
-        const response = await page.request.delete(`/api/songs/${id}`, { headers: { Origin: process.env.E2E_BASE_URL! } });
-        if (response.status() !== 409) {
-          expect(response.status()).toBe(204);
-          break;
-        }
-        expect(await response.json()).toEqual({ detail: "A song file is currently in use" });
-        expect(Date.now()).toBeLessThan(deadline);
-        await page.waitForTimeout(50);
-      }
+      await deleteIdleSongFixture(page, id);
     }
   }
 });

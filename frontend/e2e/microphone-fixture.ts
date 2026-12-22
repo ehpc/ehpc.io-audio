@@ -4,6 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { expect } from '@playwright/test';
 import { test as base } from './auth-fixture';
+import { deleteIdleSongFixture } from './song-cleanup';
 
 export const wavePath = resolve(process.env.E2E_FIXTURE_DIR!, 'microphone-tones.wav');
 const seed = String.raw`
@@ -63,7 +64,7 @@ export const test = base.extend<{ openPitchJob: (backing?: boolean) => Promise<v
     });
     await page.goto('about:blank');
     for (const songId of songIds) {
-      expect((await page.request.delete(`/api/songs/${songId}`, { headers: { Origin: process.env.E2E_BASE_URL! } })).status()).toBe(204);
+      await deleteIdleSongFixture(page, songId);
     }
   },
 });

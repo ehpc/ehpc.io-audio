@@ -3,6 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { readFile, unlink } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { expect, type Page } from '@playwright/test';
+import { deleteIdleSongFixture } from './song-cleanup';
 
 interface LearningFixtureRecord { id: number; songId: number; digest: string; owner: string }
 const owned = new WeakMap<Page, LearningFixtureRecord[]>();
@@ -27,8 +28,7 @@ assert not source.is_symlink()
 if source.exists():
     assert hashlib.sha256(source.read_bytes()).hexdigest() == digest
 `, String(item.id), item.digest, item.owner], { cwd: process.env.E2E_REPO_ROOT!, env: { ...process.env, DATA_DIR: process.env.E2E_DATA_DIR! } });
-    const deleted = await page.request.delete(`/api/songs/${item.songId}`, { headers: { Origin: process.env.E2E_BASE_URL! } });
-    expect(deleted.status()).toBe(204);
+    await deleteIdleSongFixture(page, item.songId);
     execFileSync('uv', ['run', 'python', '-c', String.raw`
 import os, re, sys
 from pathlib import Path
