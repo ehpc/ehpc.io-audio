@@ -19,6 +19,8 @@ MODAL_INPUT_UPLOAD_TIMEOUT_S = float(
 # Retry transient (403 / rate-limit) download failures a few times before giving up.
 DOWNLOAD_MAX_ATTEMPTS = int(os.environ.get("DOWNLOAD_MAX_ATTEMPTS", "3"))
 DOWNLOAD_RETRY_BACKOFF_S = float(os.environ.get("DOWNLOAD_RETRY_BACKOFF_S", "10"))
+_youtube_cookies_file = os.environ.get("YOUTUBE_COOKIES_FILE", "").strip()
+YOUTUBE_COOKIES_FILE = Path(_youtube_cookies_file) if _youtube_cookies_file else None
 
 MODAL_ENVIRONMENT = os.environ.get("MODAL_ENVIRONMENT", "").strip() or "ehpc-audio"
 MODAL_APP_NAME = os.environ.get("MODAL_APP_NAME", PRODUCTION_APP_NAME)

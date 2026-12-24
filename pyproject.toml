@@ -14,7 +14,7 @@ dependencies = [
     "python-multipart",
     "requests==2.34.2",
     "ytmusicapi==1.11.5",
-    "yt-dlp[default]>=2026.8.19",
+    "yt-dlp[default]>=2026.12.12",
 ]
 
 [tool.ruff]

@@ -387,6 +387,36 @@ def test_failed_separation_surfaces_the_error_and_serves_no_stems(
     assert worker_client.get(f"/api/jobs/{job_id}/results/vocals").status_code == 404
 
 
+def test_saved_youtube_sign_in_error_has_safe_api_and_event_recovery(
+    client: TestClient, other_client: TestClient
+) -> None:
+    response = client.post(
+        "/api/jobs", data={"url": "https://music.youtube.com/watch?v=kAPj9oP4q_w"}
+    )
+    assert response.status_code == 200
+    job_id = response.json()["work_id"]
+    original = (
+        "Download failed: [youtube] kAPj9oP4q_w: Sign in to confirm you are not a bot. "
+        "Use --cookies-from-browser or --cookies for the authentication."
+    )
+    db.mark_failed(job_id, original)
+    expected = (
+        "Download failed: YouTube requires an authorized session for this video. "
+        "Upload the audio file instead, or ask the administrator to configure "
+        "YouTube authentication."
+    )
+    current = client.get(f"/api/jobs/{job_id}").json()
+    assert current["status"] == "failed"
+    assert current["error_message"] == expected
+    assert current["has_original"] is False
+    stream = client.get(f"/api/jobs/{job_id}/events").text
+    assert expected in stream
+    assert "--cookies" not in stream
+    retained = db.get_job(job_id)
+    assert retained is not None and retained.error_message == original
+    assert other_client.get(f"/api/jobs/{job_id}").status_code == 404
+
+
 def test_event_stream_serves_the_finished_job(
     worker_client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

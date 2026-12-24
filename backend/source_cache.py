@@ -56,6 +56,7 @@ def cached_download(
                 max_attempts=max_attempts,
                 backoff_s=backoff_s,
                 metadata_path=metadata,
+                cookies_file=config.YOUTUBE_COOKIES_FILE,
             )
             if (
                 not audio

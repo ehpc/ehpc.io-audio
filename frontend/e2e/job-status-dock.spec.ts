@@ -889,3 +889,65 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844
     }
   });
 }
+
+for (const width of [390, 1440]) {
+  authenticatedTest(`saved YouTube sign-in failures keep upload recovery available at ${width}px`, async ({ page }, info) => {
+    expect(process.env.QUEUE_CONCURRENCY).toBe('0');
+    await page.setViewportSize({ width, height: 844 });
+    const url = 'https://music.youtube.com/watch?v=kAPj9oP4q_w&si=synthetic-layout-context&drli=1';
+    const accepted = await page.request.post('/api/jobs', {
+      headers: { Origin: process.env.E2E_BASE_URL! }, multipart: { url },
+    });
+    expect(accepted.ok()).toBe(true);
+    const { work_id: workId, song_id: songId } = await accepted.json() as { work_id: number; song_id: number };
+    const original = 'Download failed: [youtube] kAPj9oP4q_w: Sign in to confirm you are not a bot. Use --cookies-from-browser or --cookies for the authentication.';
+    try {
+      execFileSync('uv', ['run', 'python', '-c', String.raw`
+import json,os,sys
+from pathlib import Path
+from backend import config,db
+assert config.QUEUE_CONCURRENCY == 0 and config.DATA_DIR.resolve() == Path(os.environ['E2E_DATA_DIR']).resolve()
+(config.UPLOADS_DIR/str(sys.argv[1])).mkdir(parents=True,exist_ok=True)
+db.mark_failed(int(sys.argv[1]),json.load(sys.stdin))
+`, String(workId)], { cwd: process.env.E2E_REPO_ROOT!, env: { ...process.env, DATA_DIR: process.env.E2E_DATA_DIR! }, input: JSON.stringify(original) });
+      await page.goto('/');
+      if (width < 1000) await page.getByRole('button', { name: 'Library', exact: true }).click();
+      await page.getByRole('region', { name: 'History', exact: true }).getByRole('button', { name: url, exact: true }).click();
+      const alert = page.getByRole('alert');
+      await expect(alert.getByText('Download failed: YouTube requires an authorized session for this video. Upload the audio file instead, or ask the administrator to configure YouTube authentication.', { exact: true })).toBeVisible();
+      await expect(alert).not.toContainText('--cookies');
+      const data = await (await page.request.get(`/api/jobs/${workId}`)).json();
+      expect(data.status).toBe('failed');
+      expect(data.has_original).toBe(false);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await info.attach(`youtube-session-required-${width}`, { body: await page.screenshot(), contentType: 'image/png' });
+      await page.getByRole('button', { name: 'Start another job', exact: true }).click();
+      await page.getByRole('button', { name: 'Upload audio', exact: true }).click();
+      await expect(page.getByLabel('Audio file', { exact: true })).toBeVisible();
+    } finally {
+      await page.goto('about:blank');
+      // The public deletion API intentionally requires a completed work item.
+      // This isolated fixture never downloaded audio or ran a worker.
+      execFileSync('uv', ['run', 'python', '-c', String.raw`
+import os,sys
+from pathlib import Path
+from backend import auth_store,config,db
+assert config.QUEUE_CONCURRENCY == 0 and config.DATA_DIR.resolve() == Path(os.environ['E2E_DATA_DIR']).resolve()
+work_id,song_id=map(int,sys.argv[1:])
+principal=auth_store.authenticate(os.environ['E2E_AUTH_SESSION'])
+assert principal is not None
+with db._session() as conn:
+ conn.execute('BEGIN IMMEDIATE')
+ rows=conn.execute('SELECT j.id,j.status,j.session_id,j.active_stage_key,j.modal_call_id FROM library_song_jobs m JOIN jobs j ON j.id=m.job_id WHERE m.song_id=?',(song_id,)).fetchall()
+ assert [tuple(row) for row in rows] == [(work_id,'failed',principal.id,None,None)]
+ conn.execute('DELETE FROM library_song_sources WHERE song_id=?',(song_id,))
+ conn.execute('DELETE FROM library_song_jobs WHERE song_id=?',(song_id,))
+ conn.execute('DELETE FROM jobs WHERE id=?',(work_id,))
+ conn.execute('DELETE FROM library_songs WHERE id=?',(song_id,))
+directory=config.UPLOADS_DIR/str(work_id)
+assert not directory.is_symlink()
+directory.rmdir()
+`, String(workId), String(songId)], { cwd: process.env.E2E_REPO_ROOT!, env: { ...process.env, DATA_DIR: process.env.E2E_DATA_DIR! } });
+    }
+  });
+}

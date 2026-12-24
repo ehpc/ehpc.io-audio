@@ -191,6 +191,34 @@ def test_download_aliases_metadata_and_own_copies(tmp_path, monkeypatch):
     assert calls == [1, 1]
 
 
+def test_download_session_is_not_archived_and_rotation_keeps_public_source(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path / "data")
+    credential = tmp_path / "operator-session.txt"
+    credential.write_text("private-session-value")
+    monkeypatch.setattr(config, "YOUTUBE_COOKIES_FILE", credential)
+    public_audio = audio._transform_audio(tone_wav((440,), 0.25), SeparationOptions())
+
+    def produce(url, directory, **kwargs):
+        assert kwargs["cookies_file"] == credential
+        return public_audio, "original.mp3"
+
+    first = cached_download(
+        "https://youtu.be/abcdefghijk", str(tmp_path / "first"), producer=produce
+    )
+    credential.write_text("rotated-private-session-value")
+    second = cached_download(
+        "https://youtu.be/abcdefghijk", str(tmp_path / "second"), producer=forbidden
+    )
+    assert first == second == (public_audio, "original.mp3")
+    for cached in (config.DATA_DIR / "artifacts" / "sources").glob("*.bin"):
+        assert b"private-session-value" not in cached.read_bytes()
+    assert sorted(path.name for path in (tmp_path / "second").iterdir()) == [
+        "original.mp3"
+    ]
+
+
 def test_inference_cache_returns_validated_typed_result_without_producer(tmp_path):
     producer = tmp_path / "producer"
     manifest = fixture_manifest(producer)

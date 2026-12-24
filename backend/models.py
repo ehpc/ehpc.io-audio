@@ -19,6 +19,7 @@ from pydantic import (
 
 from backend import config, coverage, events
 from separator.audio import modification_suffix, transposed_key
+from separator.download import public_download_error
 from separator.lyric_pitch import LyricPitchLine, lyric_pitch_lines
 from separator.lyrics import (
     CanonicalWordPosition,
@@ -420,7 +421,11 @@ def job_to_dto(
             else None
         ),
         result_revision=job.result_generation,
-        error_message=job.error_message,
+        error_message=(
+            public_download_error(job.error_message)
+            if job.error_message is not None
+            else None
+        ),
         created_at=job.created_at,
         has_original=_has_original(job.id),
         original_key=job.original_key,

@@ -1225,6 +1225,36 @@ also used by numerical-oracle tests. Production CPU audio decoding and assembly 
 and soxr; they do not install Torch, Qwen, MMS, MuScriptor or SongFormer on the VPS.
 Production installs continue to exclude the development group.
 
+### Optional private YouTube session
+
+YouTube may require sign-in from the server even with current downloader and
+JavaScript tooling. These challenges fail without repeated login attempts and
+show an upload alternative. An update alone is not a guaranteed fix.
+
+An operator may explicitly set `YOUTUBE_COOKIES_FILE` to a private, read-only
+Netscape cookie file from an authorized dedicated YouTube session. The downloader
+ignores ambient yt-dlp configuration and never extracts browser cookies. Only
+unexpired `youtube.com` cookies are copied into a
+temporary owner-only file; the supplied secret is never modified, returned to
+users, or saved in source-cache artifacts. Other sites never receive this session.
+Server-authenticated downloads accept only public YouTube recordings, not
+private, members-only or account-only content.
+
+The production manifest accepts the optional `audio-youtube-session` Secret:
+
+```sh
+kubectl -n default create secret generic audio-youtube-session \
+  --from-file=cookies.txt=/secure/youtube-cookies.txt \
+  --from-literal=cookie-file=/run/audio-youtube/cookies.txt
+```
+
+Provision this through a private administrative terminal, never chat or Git.
+The Secret is optional; without it, no account session is used. A new pod must
+pick up the configured session path. Cookies can expire and must be replaced.
+[Upstream warns](https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies)
+that automated account use can cause suspension; use upload when authentication
+is unavailable or unwanted.
+
 ### Using Nix
 
 If you have [Nix](https://nixos.org/) with flakes enabled, `flake.nix`
