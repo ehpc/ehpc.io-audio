@@ -1194,6 +1194,7 @@ def set_title(job_id: int, title: str) -> None:
     with _session() as conn:
         conn.execute("UPDATE jobs SET title = ? WHERE id = ?", (title, job_id))
 
+
 def set_title_if_missing(job_id: int, title: str) -> bool:
     """Install a preview without replacing a concurrently downloaded title."""
     with _session() as conn:

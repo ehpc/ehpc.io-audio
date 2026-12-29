@@ -48,6 +48,7 @@ async def _to_dto(job: JobRecord) -> JobDTO:
     song_id = await asyncio.to_thread(library.song_for_work, job.id, job.session_id)
     return job_to_dto(job, position, song_id)
 
+
 @router.post("/source-metadata")
 async def source_metadata(
     session_id: Annotated[str, Depends(get_session_id)],
