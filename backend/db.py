@@ -558,13 +558,15 @@ def insert_job(
     options: SeparationOptions,
     *,
     source_digest: str | None = None,
+    title: str | None = None,
     song_id: int | None = None,
     deduplicate: bool = False,
     install: Callable[[int], None] | None = None,
     snapshot: InputSnapshot | None = None,
     required_coverage: dict[str, str] | None = None,
 ) -> SubmittedWork:
-    title = source_value if source_type == "upload" else None
+    if source_type == "upload":
+        title = source_value
     requested = options
     aliases = []
     if source_type == "url":
@@ -590,6 +592,15 @@ def insert_job(
                 if row is not None:
                     song_id = row["song_id"]
                     break
+        if song_id is not None:
+            known = conn.execute(
+                "SELECT j.title FROM library_song_jobs m JOIN jobs j ON j.id=m.job_id "
+                "WHERE m.song_id=? AND j.title IS NOT NULL AND j.title != '' "
+                "ORDER BY j.id LIMIT 1",
+                (song_id,),
+            ).fetchone()
+            if known is not None:
+                title = known["title"]
         if deduplicate and song_id is not None:
             rows = conn.execute(
                 "SELECT j.id,COALESCE(j.requested_options_json,j.options_json) "
@@ -601,6 +612,11 @@ def insert_job(
             ).fetchall()
             for row in rows:
                 if _load_options(row["options_json"]) == options:
+                    if title:
+                        conn.execute(
+                            "UPDATE jobs SET title=? WHERE id=? AND title IS NULL",
+                            (title, row["id"]),
+                        )
                     return SubmittedWork(song_id, row["id"])
             if required_coverage:
                 missing = _missing_coverage(conn, song_id, options, required_coverage)
@@ -1177,6 +1193,17 @@ def enrich_running_options(
 def set_title(job_id: int, title: str) -> None:
     with _session() as conn:
         conn.execute("UPDATE jobs SET title = ? WHERE id = ?", (title, job_id))
+
+def set_title_if_missing(job_id: int, title: str) -> bool:
+    """Install a preview without replacing a concurrently downloaded title."""
+    with _session() as conn:
+        return bool(
+            conn.execute(
+                "UPDATE jobs SET title=? WHERE id=? AND title IS NULL "
+                "AND source_type='url' AND status IN ('queued','running')",
+                (title, job_id),
+            ).rowcount
+        )
 
 
 def set_original_key(job_id: int, original_key: str | None) -> None:

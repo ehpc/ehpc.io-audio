@@ -440,6 +440,10 @@ export interface KeyAnalysis {
   original_key: string | null;
 }
 
+export interface SourceMetadata {
+  title: string | null;
+}
+
 export interface SongMatch {
   title: string;
   artists: string[];
@@ -732,6 +736,12 @@ export async function submitJob(input: SubmitInput, songId?: number): Promise<Su
     throw await responseError(res);
   }
   return (await res.json()) as SubmitResult;
+}
+
+export function getSourceMetadata(url: string, signal?: AbortSignal): Promise<SourceMetadata> {
+  const form = new FormData();
+  form.append("url", url);
+  return authRequest("/source-metadata", { method: "POST", body: form, signal });
 }
 
 export async function analyzeKey(source: AudioSource, signal: AbortSignal): Promise<KeyAnalysis> {

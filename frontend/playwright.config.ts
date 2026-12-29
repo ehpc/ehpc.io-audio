@@ -35,6 +35,7 @@ export default defineConfig({
     '**/audio-preload.spec.ts',
     '**/timeline-loop.spec.ts',
     '**/lyric-seek.spec.ts',
+    '**/source-title.spec.ts',
   ],
   workers: 1,
   retries: 0,

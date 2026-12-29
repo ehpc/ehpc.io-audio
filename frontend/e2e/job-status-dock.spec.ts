@@ -68,6 +68,7 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844
         submitted = true;
         data = { song_id: 7, work_id: 42, status: 'queued', position: 2, progress: { steps: ['source', 'analysis', 'export'], current: null } };
       } else if (path === '/api/key-analysis') data = { original_key: null };
+      else if (path === '/api/source-metadata') data = { title: null };
       else throw new Error(`Unexpected fixture request: ${method} ${path}`);
       await route.fulfill({ json: data });
     });
@@ -272,6 +273,7 @@ test('multiple active songs remain accessible and the running song stays primary
       const work = works[submitted++];
       data = { song_id: work.id, work_id: work.id, status: work.status, position: work.position, progress: work.progress };
     } else if (path === '/api/key-analysis') data = { original_key: null };
+    else if (path === '/api/source-metadata') data = { title: null };
     else throw new Error(`Unexpected fixture request: ${method} ${path}`);
     await route.fulfill({ json: data });
   });

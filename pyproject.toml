@@ -11,6 +11,7 @@ dependencies = [
     "soxr>=1",
     "fastapi",
     "uvicorn[standard]",
+    "httpx>=0.28.1",
     "python-multipart",
     "requests==2.34.2",
     "ytmusicapi==1.11.5",
@@ -60,7 +61,6 @@ markers = [
 
 [dependency-groups]
 dev = [
-    "httpx>=0.28.1",
     "pytest>=8",
     "pytest-timeout>=2.4.0",
     "ruff>=0.16.3",

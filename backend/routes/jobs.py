@@ -25,6 +25,7 @@ from backend import (
     regeneration,
     song_projection,
     source_identity,
+    title_metadata,
 )
 from backend.models import JobDTO, JobRecord, JobStatus, job_progress, job_to_dto
 from backend.routes import admin_cache
@@ -46,6 +47,13 @@ async def _to_dto(job: JobRecord) -> JobDTO:
     )
     song_id = await asyncio.to_thread(library.song_for_work, job.id, job.session_id)
     return job_to_dto(job, position, song_id)
+
+@router.post("/source-metadata")
+async def source_metadata(
+    session_id: Annotated[str, Depends(get_session_id)],
+    url: Annotated[str, Form()],
+) -> dict[str, str | None]:
+    return {"title": await title_metadata.resolve_title(url)}
 
 
 @router.post("/jobs")
@@ -201,6 +209,11 @@ async def _submit_work(
         upload_stream = None
         source_digest = None
         filename = ""
+    title = (
+        await title_metadata.resolve_title(source_value)
+        if source_type == "url" and target_song_id is None
+        else None
+    )
     if song is None:
         existing = await asyncio.to_thread(
             library.find_song, session_id, source_type, source_value, source_digest
@@ -239,6 +252,7 @@ async def _submit_work(
                 source_value,
                 options,
                 source_digest=source_digest,
+                title=title,
                 song_id=target_song_id,
                 deduplicate=True,
                 install=install,

@@ -1,12 +1,24 @@
 import { afterEach, expect, it, vi } from "vitest";
 import {
   AuthHttpError, adminCacheRegenerations, authLogout, authMe, authStart, authVerify,
-  getStatus, lyricsDownloadUrl, lyricsJsonDownloadUrl, onUnauthorized, originalUrl,
+  getSourceMetadata, getStatus, lyricsDownloadUrl, lyricsJsonDownloadUrl, onUnauthorized, originalUrl,
   pitchDownloadUrl, pitchVocalsUrl, pitchedLyricsDownloadUrl, playbackUrl,
   resultUrl, submitJob, subscribeToJob,
 } from "~/api";
 
 afterEach(() => vi.unstubAllGlobals());
+
+it("posts source metadata as authenticated form data", async () => {
+  const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({ title: "Video title" }), { status: 200 }));
+  vi.stubGlobal("fetch", fetchMock);
+  const url = "https://www.youtube.com/watch?v=abcdefghijk";
+  expect(await getSourceMetadata(url)).toEqual({ title: "Video title" });
+  const [path, init] = fetchMock.mock.calls[0];
+  expect(path).toBe("/api/source-metadata");
+  expect(init?.method).toBe("POST");
+  expect(init?.credentials).toBe("include");
+  expect((init?.body as FormData).get("url")).toBe(url);
+});
 
 it("adds the result revision to derived media URLs without changing original URLs", () => {
   const revision = "publish/next";

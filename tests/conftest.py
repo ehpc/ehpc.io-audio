@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from backend import auth_store, config, db, drain, mailer
+from backend import auth_store, config, db, drain, mailer, title_metadata
 from backend.main import app
 
 
@@ -26,6 +26,12 @@ from backend.main import app
 def _fresh_state(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[None]:
     monkeypatch.setattr(drain, "SOCKET", tmp_path / "drain.sock")
     drain.state.reset()
+    title_metadata._cache.clear()
+
+    async def no_metadata(_video: str) -> None:
+        return None
+
+    monkeypatch.setattr(title_metadata, "_fetch", no_metadata)
     db.init_db()
     conn = sqlite3.connect(config.DB_PATH)
     conn.executescript(

@@ -1,7 +1,7 @@
 import { batch, createEffect, createMemo, createSignal, For, onCleanup, onMount, Show, type Component } from "solid-js";
 import { createStore } from "solid-js/store";
 import type { BooleanOptionKey, JobDTO, SeparationOptions, SongMatch, SongSummary } from "~/api";
-import { analyzeKey, audioSettingsError, searchSong, submitJob } from "~/api";
+import { analyzeKey, audioSettingsError, getSourceMetadata, searchSong, submitJob } from "~/api";
 import { Button } from "~/components/button";
 import KeyNotes from "~/components/KeyNotes";
 import MixBuilder from "~/components/MixBuilder";
@@ -143,6 +143,7 @@ const SubmitForm: Component<{ onSubmitted: (job: JobDTO | null, songId: number, 
   const [analyzing, setAnalyzing] = createSignal(false);
   const [analyzed, setAnalyzed] = createSignal(false);
   const [analysisError, setAnalysisError] = createSignal<string | null>(null);
+  const [sourceTitle, setSourceTitle] = createSignal<string | null>(null);
   const [tab, setTab] = createSignal<WorkspaceTab>("outputs");
   const [mobile, setMobile] = createSignal(false);
   onMount(() => {
@@ -157,6 +158,30 @@ const SubmitForm: Component<{ onSubmitted: (job: JobDTO | null, songId: number, 
     setTab(next);
     if (focus) document.getElementById(`tab-${next}`)?.focus();
   };
+
+  createEffect(() => {
+    const currentUrl = url().trim();
+    const currentMode = mode();
+    const target = props.target;
+    setSourceTitle(null);
+    if (target || currentMode !== "url") return;
+    try {
+      const parsed = new URL(currentUrl);
+      if (!["http:", "https:"].includes(parsed.protocol)) return;
+    } catch {
+      return;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      void getSourceMetadata(currentUrl, controller.signal)
+        .then(result => { if (!controller.signal.aborted) setSourceTitle(result.title); })
+        .catch(() => { /* Metadata is optional; submission remains available. */ });
+    }, 250);
+    onCleanup(() => {
+      clearTimeout(timer);
+      controller.abort();
+    });
+  });
 
   createEffect(() => {
     const target = props.target;
@@ -250,6 +275,7 @@ const SubmitForm: Component<{ onSubmitted: (job: JobDTO | null, songId: number, 
     const chosenUrl = effectiveUrl();
     const chosenFile = file();
     const target = props.target;
+    const chosenTitle = mode() === "url" ? sourceTitle() : null;
     const selectionToken = props.selectionToken?.();
     // Snapshot including mixes: editing or removing a mix while the POST is
     // pending must never mutate the submitted payload or the optimistic job.
@@ -271,7 +297,7 @@ const SubmitForm: Component<{ onSubmitted: (job: JobDTO | null, songId: number, 
         progress: result.progress,
         source_type: (target?.source_type === "upload" ? "upload" : target?.source_type === "url" ? "url" : usingUrl ? "url" : "upload"),
         source_value: target?.source_value ?? (usingUrl ? chosenUrl : chosenFile!.name),
-        title: target?.title ?? (usingUrl ? null : chosenFile!.name),
+        title: target?.title ?? (usingUrl ? chosenTitle : chosenFile!.name),
         original_key: null,
         output_key: null,
         result_revision: null,
@@ -321,6 +347,7 @@ const SubmitForm: Component<{ onSubmitted: (job: JobDTO | null, songId: number, 
             <TextField value={url()} onChange={value => { props.onClearTarget?.(); setUrl(value); }} class="source-field">
               <Label for="url-input">Track URL</Label>
               <TextFieldInput id="url-input" type="url" placeholder="https://..." autocomplete="off" />
+              <Show when={sourceTitle()}>{title => <p role="status" aria-live="polite" class="workspace-helper">Title: {title()}</p>}</Show>
             </TextField>
           </Show>
           <Show when={mode() === "search"}>

@@ -6,7 +6,7 @@ import SubmitForm from "./SubmitForm";
 import type { QueryRecognition } from "./VoiceQuery";
 
 vi.mock("~/api", async (original) => ({
-  ...await original<typeof api>(), searchSong: vi.fn(), analyzeKey: vi.fn(), submitJob: vi.fn(),
+  ...await original<typeof api>(), searchSong: vi.fn(), analyzeKey: vi.fn(), submitJob: vi.fn(), getSourceMetadata: vi.fn(),
 }));
 const match: api.SongMatch = {
   title: "First Love", artists: ["宇多田ヒカル"], url: "https://music.youtube.com/watch?v=o1sUaVJUeB0", duration_seconds: 258,
@@ -28,6 +28,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(api.searchSong).mockResolvedValue([match]);
   vi.mocked(api.analyzeKey).mockResolvedValue({ original_key: "C major" });
+  vi.mocked(api.getSourceMetadata).mockResolvedValue({ title: null });
   vi.mocked(api.submitJob).mockResolvedValue({ song_id: 19, work_id: 9, status: "queued", position: 1, progress: { steps: ["source", "analysis", "export"], current: null } });
 });
 afterEach(() => vi.unstubAllGlobals());

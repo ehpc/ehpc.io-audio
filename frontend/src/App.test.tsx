@@ -10,7 +10,7 @@ vi.mock("./api", async original => ({
   ...await original<typeof api>(),
   getCurrentSong: vi.fn(), getSong: vi.fn(), getJob: vi.fn(), listSongs: vi.fn(),
   recordSongOpen: vi.fn(), deleteSong: vi.fn(), retryJob: vi.fn(),
-  subscribeToJob: vi.fn(), submitJob: vi.fn(), analyzeKey: vi.fn(),
+  subscribeToJob: vi.fn(), submitJob: vi.fn(), analyzeKey: vi.fn(), getSourceMetadata: vi.fn(),
 }));
 vi.mock("./AuthProvider", () => ({ useAuth: () => ({
   profile: () => ({ id: "user-1", email: "listener@example.test", is_admin: false, invite_limit: 0, invites: [] }),
@@ -56,6 +56,7 @@ beforeEach(() => {
   vi.mocked(api.recordSongOpen).mockImplementation(async id => ({ id, open_count: 1 }));
   vi.mocked(api.subscribeToJob).mockReturnValue(() => {});
   vi.mocked(api.analyzeKey).mockResolvedValue({ original_key: null });
+  vi.mocked(api.getSourceMetadata).mockResolvedValue({ title: null });
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
   vi.spyOn(window, "scrollTo").mockImplementation(() => {});
   Object.defineProperty(Element.prototype, "scrollIntoView", { configurable: true, value: vi.fn() });

@@ -7,7 +7,7 @@ import SubmitForm from "./SubmitForm";
 
 vi.mock("~/api", async (importOriginal) => {
   const actual = await importOriginal<typeof api>();
-  return { ...actual, submitJob: vi.fn(), analyzeKey: vi.fn() };
+  return { ...actual, submitJob: vi.fn(), analyzeKey: vi.fn(), getSourceMetadata: vi.fn() };
 });
 
 const submitButton = () => screen.getByRole("button", { name: /download song|process audio/i });
@@ -23,6 +23,70 @@ describe("SubmitForm", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(api.analyzeKey).mockResolvedValue({ original_key: null });
+    vi.mocked(api.getSourceMetadata).mockResolvedValue({ title: null });
+  });
+
+  it("shows the resolved title independently of pending key analysis and keeps it on the queued job", async () => {
+    vi.mocked(api.analyzeKey).mockReturnValue(new Promise(() => {}));
+    vi.mocked(api.getSourceMetadata).mockResolvedValue({ title: "A video title" });
+    vi.mocked(api.submitJob).mockResolvedValue({ song_id: 102, work_id: 2, status: "queued", position: 1, progress: queuedProgress });
+    const onSubmitted = vi.fn();
+    render(() => <SubmitForm onSubmitted={onSubmitted} />);
+    const url = "https://www.youtube.com/watch?v=abcdefghijk";
+    fireEvent.input(screen.getByLabelText("Track URL"), { target: { value: url } });
+    expect(await screen.findByText("Title: A video title")).toBeVisible();
+    expect(screen.getByText("Downloading audio and analyzing original key…")).toBeVisible();
+    await userEvent.click(submitButton());
+    expect(api.submitJob).toHaveBeenCalledWith(expect.objectContaining({ url }), undefined);
+    expect(onSubmitted).toHaveBeenCalledWith(expect.objectContaining({ title: "A video title", source_value: url }), 102, undefined, undefined);
+  });
+
+  it("discards metadata responses for replaced, cleared, or hidden sources", async () => {
+    const first = Promise.withResolvers<api.SourceMetadata>();
+    const second = Promise.withResolvers<api.SourceMetadata>();
+    const third = Promise.withResolvers<api.SourceMetadata>();
+    const fourth = Promise.withResolvers<api.SourceMetadata>();
+    vi.mocked(api.getSourceMetadata).mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise).mockReturnValueOnce(third.promise).mockReturnValueOnce(fourth.promise);
+    render(() => <SubmitForm onSubmitted={vi.fn()} />);
+    const input = screen.getByLabelText("Track URL");
+    fireEvent.input(input, { target: { value: "https://youtu.be/abcdefghijk" } });
+    await waitFor(() => expect(api.getSourceMetadata).toHaveBeenCalledTimes(1));
+    fireEvent.input(input, { target: { value: "https://youtu.be/lmnopqrstuv" } });
+    await waitFor(() => expect(api.getSourceMetadata).toHaveBeenCalledTimes(2));
+    second.resolve({ title: "Second title" });
+    expect(await screen.findByText("Title: Second title")).toBeVisible();
+    first.resolve({ title: "Stale title" });
+    await first.promise;
+    expect(screen.queryByText("Title: Stale title")).not.toBeInTheDocument();
+    expect(screen.getByText("Title: Second title")).toBeVisible();
+    fireEvent.input(input, { target: { value: "https://youtu.be/12345678901" } });
+    await waitFor(() => expect(api.getSourceMetadata).toHaveBeenCalledTimes(3));
+    fireEvent.input(input, { target: { value: "" } });
+    third.resolve({ title: "Cleared title" });
+    await third.promise;
+    expect(screen.queryByText(/Title: (Second|Cleared) title/)).not.toBeInTheDocument();
+    fireEvent.input(input, { target: { value: "https://youtu.be/abcdefghijk" } });
+    await waitFor(() => expect(api.getSourceMetadata).toHaveBeenCalledTimes(4));
+    await userEvent.click(screen.getByRole("button", { name: "Upload audio" }));
+    fourth.resolve({ title: "Hidden title" });
+    await fourth.promise;
+    expect(screen.queryByText(/Title:/)).not.toBeInTheDocument();
+  });
+
+  it("submits unchanged URLs while metadata is pending or fails", async () => {
+    const pending = Promise.withResolvers<api.SourceMetadata>();
+    vi.mocked(api.getSourceMetadata).mockReturnValueOnce(pending.promise);
+    vi.mocked(api.submitJob).mockResolvedValue({ song_id: 103, work_id: 3, status: "queued", position: 1, progress: queuedProgress });
+    render(() => <SubmitForm onSubmitted={vi.fn()} />);
+    const url = "https://youtu.be/abcdefghijk";
+    fireEvent.input(screen.getByLabelText("Track URL"), { target: { value: url } });
+    await waitFor(() => expect(api.getSourceMetadata).toHaveBeenCalled());
+    await userEvent.click(submitButton());
+    pending.reject(new Error("Unavailable"));
+    await waitFor(() => expect(submitButton()).toBeEnabled());
+    await userEvent.click(submitButton());
+    expect(api.submitJob).toHaveBeenCalledTimes(2);
+    expect(api.submitJob).toHaveBeenLastCalledWith(expect.objectContaining({ url }), undefined);
   });
 
 
