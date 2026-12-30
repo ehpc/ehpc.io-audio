@@ -43,6 +43,19 @@ it("preloads the karaoke owner only, leaving original and stems idle", async () 
   expect(play).not.toHaveBeenCalled();
 });
 
+it("analyzes beats for the selected stored karaoke work and reports failures", async () => {
+  const analyze = vi.fn().mockRejectedValueOnce(new Error("source unavailable")).mockResolvedValue(undefined);
+  render(() => <ResultsView detail={song} onReset={vi.fn()} refreshToken={0} onStaleDetail={vi.fn()} onAnalyzeBeats={analyze} />);
+  const button = await screen.findByRole("button", { name: "Analyze beats" });
+  fireEvent.click(button);
+  expect(await screen.findByRole("alert")).toHaveTextContent("source unavailable");
+  expect(analyze).toHaveBeenCalledWith(expect.objectContaining({ id: 12 }));
+  fireEvent.change(screen.getByRole("combobox", { name: "Karaoke version" }), { target: { value: "2:100" } });
+  await vi.waitFor(() => expect(screen.getByRole("region", { name: "Karaoke with pitches" })).toBeVisible());
+  fireEvent.click(screen.getByRole("button", { name: "Analyze beats" }));
+  await vi.waitFor(() => expect(analyze).toHaveBeenLastCalledWith(expect.objectContaining({ id: 22 })));
+});
+
 it("preloads audio-only primary and releases it when navigating to another song", () => {
   const first: SongDetail = { ...song, variants: song.variants.map(item => ({ ...item, karaoke_work_id: null, karaoke_revision: null })) };
   const [detail, setDetail] = createSignal(first);

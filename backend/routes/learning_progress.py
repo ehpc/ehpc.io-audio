@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import sqlite3
 from collections import Counter
 from typing import Annotated, Literal, TypedDict
 
@@ -56,6 +57,7 @@ class ProgressState(TypedDict, total=False):
 
 
 type LearningDocument = tuple[str, list[LearningLine], list[LearningSection]]
+type LineSuccessors = dict[str, list[str]]
 
 
 class Preferences(BaseModel):
@@ -79,7 +81,7 @@ def _hash(value) -> str:
     ).hexdigest()
 
 
-def _document(raw: str) -> LearningDocument:
+def _document(raw: str, *, split_asr: bool = True) -> LearningDocument:
     value = json.loads(raw)
     for key in (
         "segments",
@@ -113,7 +115,7 @@ def _document(raw: str) -> LearningDocument:
                 continue
             valid_sections.append((index, section))
     transcript = transcript_from_json(json.dumps(value))
-    projected = ordered_lyric_lines(transcript)
+    projected = ordered_lyric_lines(transcript, split_asr=split_asr)
     word_claims = Counter(word.word_index for line in projected for word in line.words)
 
     def playback_end(line: LyricLineProjection) -> float | None:
@@ -163,6 +165,73 @@ def _eligible(lines, section):
         if line["onset_s"] is not None
         and section["start_s"] <= line["onset_s"] < section["end_s"]
     ]
+
+
+def _saved_state(
+    conn: sqlite3.Connection, principal: str, digest: str, version: str
+) -> ProgressState | None:
+    saved = conn.execute(
+        "SELECT CASE WHEN length(CAST(state_json AS BLOB)) <= ? "
+        "THEN state_json END AS state_json FROM learning_progress "
+        "WHERE principal_id=? AND source_digest=? AND document_version=?",
+        (MAX_STATE_BYTES, principal, digest, version),
+    ).fetchone()
+    if saved is None:
+        return None
+    if saved["state_json"] is None:
+        raise HTTPException(413, "Saved learning progress is too large")
+    return json.loads(saved["state_json"])
+
+
+def _inherit_cue_progress(
+    state: ProgressState,
+    previous: list[LearningLine],
+    current: list[LearningLine],
+    sections: list[LearningSection],
+) -> ProgressState | None:
+    """Carry recall ratings only across an exact, ordered text partition."""
+    successors: LineSuccessors = {}
+    cursor = 0
+    for old in previous:
+        offset = 0
+        children = []
+        while cursor < len(current):
+            line = current[cursor]
+            if not old["text"].startswith(line["text"], offset):
+                return None
+            offset += len(line["text"])
+            children.append(line["id"])
+            cursor += 1
+            if offset == len(old["text"]):
+                break
+        if offset != len(old["text"]) or not children:
+            return None
+        successors[old["id"]] = children
+    if cursor != len(current):
+        return None
+    migrated: ProgressState = {
+        **state,
+        "line_id": next(iter(successors.get(state.get("line_id") or "", [])), None),
+        "difficulties": {
+            child: weight
+            for old_id, weight in state.get("difficulties", {}).items()
+            for child in successors.get(old_id, [])
+        },
+    }
+    section = next(
+        (item for item in sections if item["id"] == state.get("section_id")), None
+    )
+    old_order = _eligible(previous, section)
+    new_order = _eligible(current, section)
+    next_ids = (
+        successors[old_order[state.get("cursor", 0) % len(old_order)]["id"]]
+        if old_order
+        else []
+    )
+    migrated["cursor"] = next(
+        (i for i, line in enumerate(new_order) if line["id"] in next_ids), 0
+    )
+    return migrated
 
 
 def _in_section(line: LearningLine, section: LearningSection | None) -> bool:
@@ -255,19 +324,30 @@ def _operate(job_id, principal, action, body):
             raise HTTPException(
                 409, "Original audio is unavailable; progress cannot be saved"
             )
-        saved = None
-        if available:
-            saved = conn.execute(
-                "SELECT CASE WHEN length(CAST(state_json AS BLOB)) <= ? "
-                "THEN state_json END AS state_json FROM learning_progress "
-                "WHERE principal_id=? AND source_digest=? AND document_version=?",
-                (MAX_STATE_BYTES, principal, source.digest, version),
+        saved = (
+            _saved_state(conn, principal, source.digest, version) if available else None
+        )
+        if (
+            saved is None
+            and available
+            and conn.execute(
+                "SELECT 1 FROM learning_progress WHERE principal_id=? "
+                "AND source_digest=? LIMIT 1",
+                (principal, source.digest),
             ).fetchone()
-        if saved is not None and saved["state_json"] is None:
-            raise HTTPException(413, "Saved learning progress is too large")
+        ):
+            legacy_version, legacy_lines, _ = _document(raw, split_asr=False)
+            if legacy_version != version:
+                legacy_state = _saved_state(
+                    conn, principal, source.digest, legacy_version
+                )
+                if legacy_state is not None:
+                    saved = _inherit_cue_progress(
+                        legacy_state, legacy_lines, lines, sections
+                    )
         state: ProgressState = (
-            json.loads(saved["state_json"])
-            if saved
+            saved
+            if saved is not None
             else {
                 "hint_level": "full",
                 "section_id": None,

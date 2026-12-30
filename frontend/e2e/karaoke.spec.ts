@@ -381,6 +381,60 @@ test('native playback follows cross-work backgrounds and never carries them into
 });
 
 for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844 }]) {
+  test(`unaligned ASR fallback wraps without clipping at ${viewport.width}px`, async ({ page }, info) => {
+    await page.setViewportSize(viewport);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const fixture = karaokeJob();
+    fixture.transcript!.reference = null;
+    fixture.transcript!.words = [];
+    fixture.transcript!.canonical_word_positions = [];
+    fixture.transcript!.segments = [
+      { text: longLine, start_s: 3.75, end_s: 20 },
+      { text: 'The harbor rests', start_s: 22, end_s: 30 },
+    ];
+    fixture.transcript!.presentation_lines = [
+      { text: longLine, source_kind: 'segment', source_index: 0, canonical_line_index: null, onset_s: 3.75, end_s: 20, onset_source: 'acoustic', words: [] },
+      { text: 'The harbor rests', source_kind: 'segment', source_index: 1, canonical_line_index: null, onset_s: 22, end_s: 30, onset_source: 'acoustic', words: [] },
+    ];
+    const { view, player, reader } = await mountFixture(page, fixture);
+    await seekNative(player, 5.625);
+    const current = reader.getByRole('group', { name: 'Current lyrics' });
+    await expect.poll(() => lyricText(current)).toBe(longLine);
+    await expect(reader.getByRole('group', { name: 'Next lyrics' })).toContainText('The harbor rests');
+    const geometry = await current.evaluate(row => {
+      const range = document.createRange();
+      range.selectNodeContents(row);
+      const rects = [...range.getClientRects()].filter(rect => rect.width > 0 && rect.height > 0);
+      return { scrollWidth: row.scrollWidth, width: row.clientWidth, scrollHeight: row.scrollHeight,
+        height: row.clientHeight, lines: new Set(rects.map(rect => Math.round(rect.top))).size };
+    });
+    expect(geometry.scrollWidth).toBeLessThanOrEqual(geometry.width + 1);
+    expect(geometry.scrollHeight).toBeLessThanOrEqual(geometry.height + 1);
+    expect(geometry.lines).toBeGreaterThan(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await reader.scrollIntoViewIfNeeded();
+    await info.attach('fallback-inline', { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
+
+    await view.getByRole('button', { name: 'Open karaoke fullscreen' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Karaoke fullscreen' });
+    const fullscreen = dialog.getByRole('region', { name: 'Current karaoke line' });
+    const fullCurrent = fullscreen.getByRole('group', { name: 'Current lyrics' });
+    await expect.poll(() => lyricText(fullCurrent)).toBe(longLine);
+    await expect.poll(() => fullscreen.evaluate(element => element.style.fontSize)).not.toBe('');
+    expect(await fullscreen.evaluate(element => parseFloat(getComputedStyle(element).fontSize))).toBeGreaterThanOrEqual(18);
+    const fitted = await fittedRows(fullscreen);
+    for (const row of fitted.rows) {
+      expect(row.left).toBeGreaterThanOrEqual(fitted.frame.left - 1);
+      expect(row.right).toBeLessThanOrEqual(fitted.frame.right + 1);
+      expect(row.top).toBeGreaterThanOrEqual(fitted.frame.top - 1);
+      expect(row.bottom).toBeLessThanOrEqual(fitted.frame.bottom + 1);
+    }
+    expect(fitted.documentWidth).toBeLessThanOrEqual(fitted.viewport);
+    await info.attach('fallback-fullscreen', { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
+  });
+}
+
+for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844 }]) {
   test(`variant selectors follow output titles at ${viewport.width}px`, async ({ page }, info) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.setViewportSize(viewport);

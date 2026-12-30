@@ -1,8 +1,4 @@
 {
-  "asset_provenance": {
-    "capture": "full CPU read-only mounted volume SHA-256 and size; newly provisioned model and config matched authorized HF receipt",
-    "unrelated_producer_identities_unchanged": true
-  },
   "assets": [
     {
       "path": "04573f0d-f3cf25b2.th",
@@ -333,27 +329,17 @@
       "sha256": "6a2021b9aa355c10f845b68c73944d47bd9e1fdf37b8a584b14ce8f88b09bb2f",
       "size_bytes": 4380,
       "storage": "volume"
+    },
+    {
+      "path": "beat-this/8c328b45f59d8dd3dff219253ff6a8d6482be57d0133a29140e2febbf8eb8331/final0.ckpt",
+      "sha256": "8c328b45f59d8dd3dff219253ff6a8d6482be57d0133a29140e2febbf8eb8331",
+      "size_bytes": 81058141,
+      "storage": "volume"
     }
   ],
   "complete": true,
-  "fingerprint_source_sha256": "608c8eceb73086d57cf5df74f9e431aa707d57edcba2379b1e425735fb17d5f7",
-  "gpu_runtime_observation": {
-    "app_id": "ap-xFVy1QE2zC2xJ1Ex1lAntN",
-    "cpu_ffmpeg": "e544279b98498cc8113015e871120de6c9976bfbf7889556ec879bdde86b8d78",
-    "gpu": "NVIDIA A10, 23028 MiB",
-    "model_execution": true,
-    "observed_gpu_ffmpeg": "5bdb2c2cf332af3a0cb15972fca2dd304e4cb0c426bb2a2c4ac4f5f2308c98a4",
-    "preflight_call_id": "fc-01M8MAHAH4S6XPDY6YJYXA4SC7",
-    "model_call_id": "fc-01M8MAHHNPZ9XN0YB9MM4AB86M",
-    "model_elapsed_s": 43.697951941999996,
-    "model_peak_allocated_bytes": 11031859200,
-    "model_peak_reserved_bytes": 11163140096,
-    "source_duration_s": 301.92,
-    "note_count": 402
-  },
+  "fingerprint_source_sha256": "bccf65997b0e759d8eda14bda3f9c00f30056827439d3dfc96f31795d3037c60",
   "image_assets": [],
-  "image_id": "im-WJ7HhspwR5culKHzNNQvOv",
-  "recognition_info": {},
-  "schema": 1,
+  "image_id": "im-2J5aKcd4BaKIJNMK1q4cLj",
   "volume_id": "vo-Tfz4tfDSWdzGOWpGHEh7hy"
 }

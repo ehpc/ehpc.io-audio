@@ -20,6 +20,7 @@ from separator.artifact_cache import (
     record_path,
     sync_file,
 )
+from separator.beats import beat_grid_from_json
 from separator.inference import InferenceRequest, JSONValue, Operation
 from separator.lyric_verification import prepare_source_verification
 from separator.lyrics import (
@@ -744,9 +745,24 @@ def run_processing(
                     if note.start_s < duration
                 ]
             tracks.append(PitchTrack("bass", bass_notes))
+        source = input_path.read_bytes()
+
+        def validate_beats(data: bytes):
+            grid = beat_grid_from_json(data)
+            if any(beat.time_s > duration + 0.1 for beat in grid.beats):
+                raise ValueError("Beat producer returned events outside the audio")
+            # Parallel MP3 stems can have a small codec-padding clock difference.
+            return replace(
+                grid,
+                beats=tuple(beat for beat in grid.beats if beat.time_s <= duration),
+            )
+
+        grid = context.stage(
+            "beat", source, input_path.name, {}, digest(source), validate_beats
+        )
         pitch_json = pitch_to_json(
             transform_analysis(
-                PitchAnalysis(duration, duration, tracks),
+                PitchAnalysis(duration, duration, tracks, beat_grid=grid),
                 options.pitch_semitones,
                 options.tempo_percent,
                 transcript.words if transcript is not None else None,

@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, onCleanup, onMount, Show, type Component } from "solid-js";
 import * as Dialog from "@kobalte/core/dialog";
 import type { JobDTO, LibrarySort, SongDetail, SongSummary } from "./api";
-import { getCurrentSong, getJob, getSong, jobLabel, listSongs, recordSongOpen, retryJob, submitJob, subscribeToJob } from "./api";
+import { analyzeBeats, getCurrentSong, getJob, getSong, jobLabel, listSongs, recordSongOpen, retryJob, submitJob, subscribeToJob } from "./api";
 import SubmitForm from "./components/SubmitForm";
 import QueueStatus from "./components/QueueStatus";
 import JobStatusDock from "./components/JobStatusDock";
@@ -439,6 +439,14 @@ const App: Component = () => {
     }
     void refreshHistory();
   };
+  const onAnalyzeBeats = async (source: JobDTO) => {
+    const token = selectionGeneration;
+    const result = await analyzeBeats(source.id);
+    onSubmitted(result.work_id === null ? null : {
+      ...source, id: result.work_id, song_id: result.song_id, status: result.status,
+      position: result.position, progress: result.progress, error_message: null,
+    }, result.song_id, token);
+  };
   const retrySelectedJob = async () => {
     const failed = job();
     if (!failed || failed.status !== "failed" || retryingId() !== null) return;
@@ -600,7 +608,7 @@ const App: Component = () => {
             <QueueStatus job={job()!} />
           </Show>
           <Show when={detail()}>{song =>
-            <ResultsView detail={song()} onReset={onReset} scrollRequest={historyScrollRequest()} refreshToken={resultsRefreshToken()} onVerificationNeeded={refreshLyricSources} onStaleDetail={id => { if (selectedId() === id) void refreshSelectedSong(id); }} />
+            <ResultsView detail={song()} onReset={onReset} scrollRequest={historyScrollRequest()} refreshToken={resultsRefreshToken()} onVerificationNeeded={refreshLyricSources} onAnalyzeBeats={onAnalyzeBeats} onStaleDetail={id => { if (selectedId() === id) void refreshSelectedSong(id); }} />
           }</Show>
           <Show when={job()?.status === "failed"}>
             <section role="alert">

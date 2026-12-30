@@ -299,12 +299,14 @@ def test_karaoke_bass_mix_uses_same_cleaned_vocals_as_drums(graph):
         "instruments-decrowded",
         "drums-vocals",
         "bass-vocals",
+        "drums-bass-vocals",
         "vocals",
         "bass",
     ]
     assert [[path.name for path in mix.inputs] for mix in mixes] == [
         ["drums.mp3", "vocals-decrowded-dry.mp3"],
         ["bass.mp3", "vocals-decrowded-dry.mp3"],
+        ["drums.mp3", "bass.mp3", "vocals-decrowded-dry.mp3"],
     ]
     drum_run = next(call for call in calls if call.stem == stems.DRUM_STEMS)
     assert drum_run.source.name == "instruments-decrowded.mp3"

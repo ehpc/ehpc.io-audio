@@ -61,6 +61,7 @@ def test_deployed_full_singing_per_stem_words_and_fractional_transform(
         "backing",
         "drums-vocals",
         "bass-vocals",
+        "drums-bass-vocals",
     ]
     assert result.pitch_json is not None
     analysis = pitch_from_json(result.pitch_json)

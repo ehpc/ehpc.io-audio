@@ -132,6 +132,9 @@ def fixture_manifest(
         QWEN_REVISION=fixture_revision,
         STRUCTURE_REVISION=fixture_revision,
         STRUCTURE_SHA256=configuration_sha,
+        BEAT=identity,
+        BEAT_SOURCE_REVISION=fixture_revision,
+        BEAT_SHA256=configuration_sha,
     )
     manifest = ProducerManifest(
         image_id=f"synthetic-cpu-fixture:{source_sha}",
@@ -144,7 +147,16 @@ def fixture_manifest(
         structure=RuntimeManifest(
             packages(cache_versions.STRUCTURE_PACKAGES),
             ffmpeg,
-            pitch_packages=packages(cache_versions.PITCH_PACKAGES),
+            pitch_packages=packages(
+                tuple(
+                    dict.fromkeys(
+                        (
+                            *cache_versions.PITCH_PACKAGES,
+                            *cache_versions.BEAT_PACKAGES,
+                        )
+                    )
+                )
+            ),
         ),
         versions={**versions, "ASR_SAMPLE_RATE": cache_versions.ASR_SAMPLE_RATE},
         models=models,
@@ -328,6 +340,8 @@ def cpu_inference(request: InferenceRequest, key: str, *, root: Path) -> bytes:
                 "structure_model": "synthetic-cpu-fixture",
             }
         )
+    if request.operation == "beat":
+        return _json({"model": "synthetic-cpu-fixture", "beats": []})
     if request.operation == "pitch":
         if parameters == {"instrument": "bass"}:
             frames = measure_vocal_contour_array(np.frombuffer(pcm, dtype="<f4"), 16000)

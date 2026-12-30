@@ -324,6 +324,22 @@ async def submit_song_work(
     return await _submit_work(request, session_id, options, target_song_id=song_id)
 
 
+@router.post("/jobs/{job_id}/analyze-beats")
+async def analyze_beats(
+    job_id: int, request: Request, session_id: Annotated[str, Depends(get_session_id)]
+) -> dict:
+    job = await asyncio.to_thread(db.get_job, job_id)
+    if job is None or job.session_id != session_id or job.status != JobStatus.DONE:
+        raise HTTPException(404, "job not found")
+    song_id = await asyncio.to_thread(library.song_for_work, job.id, session_id)
+    if song_id is None:
+        raise HTTPException(404, "song not found")
+    options = job.options
+    if not options.needs_pitch:
+        options = replace(options, detect_pitch=True)
+    return await _submit_work(request, session_id, options, target_song_id=song_id)
+
+
 @router.post("/jobs/{job_id}/retry")
 async def retry_job(
     job_id: int, request: Request, session_id: Annotated[str, Depends(get_session_id)]

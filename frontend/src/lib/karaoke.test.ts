@@ -44,15 +44,24 @@ describe("karaoke highlight projection", () => {
     expect(job).toEqual(original);
   });
 
-  it.each([80, 125])("weights an entirely unanchored bounded Unicode/hyphen segment once at tempo %i", tempo => {
+  it.each([80, 125])("leaves an unanchored bounded Unicode/hyphen segment untimed at tempo %i", tempo => {
     const rate = tempo / 100;
     const job = source([line("山 abc-def", 2 * rate, 9 * rate, [], "segment")], [], tempo);
     const parts = words(karaokeLines(job)[0]);
     expect(parts.map(part => part.text)).toEqual(["山", "abc", "def"]);
+    expect(parts.map(part => part.timing)).toEqual([null, null, null]);
+    expect(parts.map(part => part.timingOrigin)).toEqual([undefined, undefined, undefined]);
+  });
+
+  it.each(["segment", "asr-extra"] as const)("only interpolates %s words between measured anchors", kind => {
+    const job = source([line("before first between last after", 1.25, 12.5,
+      [{ word_index: 0, token_index: 1 }, { word_index: 1, token_index: 3 }], kind)],
+      [word("first", 2.5, 3.75), word("last", 7.5, 8.75)]);
+    const parts = words(karaokeLines(job)[0]);
     expect(parts.map(part => part.timing)).toEqual([
-      { start_s: 2, end_s: 3 }, { start_s: 3, end_s: 6 }, { start_s: 6, end_s: 9 },
+      null, { start_s: 2, end_s: 3 }, { start_s: 3, end_s: 6 }, { start_s: 6, end_s: 7 }, null,
     ]);
-    expect(parts.map(part => part.timingOrigin)).toEqual(["estimated", "estimated", "estimated"]);
+    expect(parts.map(part => part.timingOrigin)).toEqual([undefined, "measured", "estimated", "measured", undefined]);
   });
 
   it("does not bridge an untimed canonical line or invent an unbounded end", () => {

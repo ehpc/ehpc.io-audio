@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import {
-  AuthHttpError, adminCacheRegenerations, authLogout, authMe, authStart, authVerify,
+  AuthHttpError, adminCacheRegenerations, analyzeBeats, authLogout, authMe, authStart, authVerify,
   getSourceMetadata, getStatus, lyricsDownloadUrl, lyricsJsonDownloadUrl, onUnauthorized, originalUrl,
   pitchDownloadUrl, pitchVocalsUrl, pitchedLyricsDownloadUrl, playbackUrl,
   resultUrl, submitJob, subscribeToJob,
@@ -18,6 +18,14 @@ it("posts source metadata as authenticated form data", async () => {
   expect(init?.method).toBe("POST");
   expect(init?.credentials).toBe("include");
   expect((init?.body as FormData).get("url")).toBe(url);
+});
+
+it("requests beat analysis for the selected stored work", async () => {
+  const response = { song_id: 4, work_id: 9, status: "queued", position: 1, progress: { steps: [], current: null } };
+  const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(Response.json(response));
+  vi.stubGlobal("fetch", fetchMock);
+  expect(await analyzeBeats(7)).toEqual(response);
+  expect(fetchMock).toHaveBeenCalledWith("/api/jobs/7/analyze-beats", expect.objectContaining({ method: "POST", credentials: "include" }));
 });
 
 it("adds the result revision to derived media URLs without changing original URLs", () => {

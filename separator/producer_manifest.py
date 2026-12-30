@@ -39,6 +39,9 @@ _VERSION_NAMES = (
     "STRUCTURE_REVISION",
     "STRUCTURE_SHA256",
     "PITCH",
+    "BEAT",
+    "BEAT_SOURCE_REVISION",
+    "BEAT_SHA256",
 )
 
 
@@ -291,6 +294,11 @@ class ProducerManifest:
                 ),
             ),
             "pitch": (self.structure, self.structure.pitch_packages, ("PITCH",)),
+            "beat": (
+                self.structure,
+                self.structure.pitch_packages,
+                ("BEAT", "BEAT_SOURCE_REVISION", "BEAT_SHA256"),
+            ),
         }[operation]
         required_packages = {
             "separation": SEPARATOR_PACKAGES,
@@ -298,6 +306,7 @@ class ProducerManifest:
             "alignment": cache_versions.ALIGNMENT_PACKAGES,
             "structure": cache_versions.STRUCTURE_PACKAGES,
             "pitch": cache_versions.PITCH_PACKAGES,
+            "beat": cache_versions.BEAT_PACKAGES,
         }[operation]
         # Dependency bindings are captured facts. Historical unprompted-ASR
         # manifests did not consume the acoustic aligner during recognition.
@@ -361,6 +370,12 @@ class ProducerManifest:
             if not any(by_path[path].sha256 == expected for path in paths):
                 raise ValueError(
                     "SongFormer pinned checkpoint lacks a bound prepared asset"
+                )
+        if operation == "beat":
+            expected = _sha256(self.versions["BEAT_SHA256"], "Beat This checkpoint")
+            if not any(by_path[path].sha256 == expected for path in paths):
+                raise ValueError(
+                    "Beat This pinned checkpoint lacks a bound prepared asset"
                 )
         identity["assets"] = {path: by_path[path].sha256 for path in sorted(paths)}
         return identity
@@ -498,7 +513,7 @@ def verify_runtime(
         asr_python
         if operation in {"recognition", "alignment"}
         else pitch_python
-        if operation == "pitch"
+        if operation in {"pitch", "beat"}
         else structure_python
         if operation == "structure"
         else None
@@ -609,7 +624,15 @@ def capture_manifest(
             ),
             ffmpeg,
             pitch_packages=cache_versions.environment_revisions(
-                pitch_python, cache_versions.PITCH_PACKAGES
+                pitch_python,
+                tuple(
+                    dict.fromkeys(
+                        (
+                            *cache_versions.PITCH_PACKAGES,
+                            *cache_versions.BEAT_PACKAGES,
+                        )
+                    )
+                ),
             ),
         ),
         versions={name: getattr(cache_versions, name) for name in _VERSION_NAMES},

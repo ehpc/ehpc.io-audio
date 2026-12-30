@@ -319,3 +319,46 @@ def test_conflicting_anchor_order_does_not_generate_overlapping_estimates() -> N
     ]
     assert line.words[0].tracks[0].note_indices == [1]
     assert line.words[1].tracks[0].note_indices == [0]
+
+
+def test_split_asr_cues_keep_pitch_words_and_output_clock():
+    text = (
+        "amber lanterns glow across the quiet meadow while silver branches gently sway"
+    )
+    words = [
+        TranscriptWord(i + 1, i + 1.5, token) for i, token in enumerate(text.split())
+    ]
+    transcript = Transcript(segments=[TranscriptSegment(0, 20, text)], words=words)
+    output_words = [
+        replace(word, start_s=word.start_s / 2, end_s=word.end_s / 2) for word in words
+    ]
+    analysis = PitchAnalysis(
+        20,
+        10,
+        [
+            PitchTrack(
+                "lead",
+                [
+                    note(word.start_s, word.end_s, 60, [i])
+                    for i, word in enumerate(output_words)
+                ],
+            )
+        ],
+        words=output_words,
+        tempo_percent=200,
+    )
+    lines = lyric_pitch_lines(transcript, analysis)
+    assert len(lines) > 1
+    assert all(
+        line.source_kind == "segment" and line.source_index == 0 for line in lines
+    )
+    assert [
+        note_index
+        for line in lines
+        for word in line.words
+        for note_index in word.tracks[0].note_indices
+    ] == list(range(len(words)))
+    for line in lines:
+        assert [word.token_index for word in line.words] == list(range(len(line.words)))
+        assert line.start_s == line.words[0].start_s
+        assert line.end_s == line.words[-1].end_s

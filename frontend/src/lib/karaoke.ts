@@ -66,7 +66,7 @@ function makeLine(text: string, timings: Map<number, KaraokeTiming>): KaraokeLin
 }
 
 /** Display-only estimates; never alter measured words or pitch associations. */
-function estimateHighlights(line: KaraokeLine, safeEnd: number | undefined): void {
+function estimateHighlights(line: KaraokeLine, safeEnd: number | undefined, boundedByWords: boolean): void {
   const start = line.timing?.start_s;
   if (start === undefined || !Number.isFinite(start) || start < 0) return;
   const words = line.parts.filter((part): part is KaraokeWord => typeof part !== "string");
@@ -77,6 +77,7 @@ function estimateHighlights(line: KaraokeLine, safeEnd: number | undefined): voi
   const limits = [-1, ...anchors, words.length];
   for (let i = 0; i + 1 < limits.length; i++) {
     const left = limits[i], right = limits[i + 1];
+    if (boundedByWords && (left < 0 || right === words.length)) continue;
     if (right - left <= 1) continue;
     const lower = left < 0 ? start : words[left].timing!.end_s;
     const upper = right === words.length ? safeEnd : words[right].timing!.start_s;
@@ -149,7 +150,7 @@ export function karaokeLines(job: Pick<JobDTO, "transcript" | "pitch" | "options
         } else if (line.timing.end_s > line.timing.start_s) {
           end = line.timing.end_s;
         }
-        if (validOrder) estimateHighlights(line, end);
+        if (validOrder) estimateHighlights(line, end, line.sourceKind !== "canonical");
       }
       if (line.sourceKind === "canonical") {
         nextCanonical = line;

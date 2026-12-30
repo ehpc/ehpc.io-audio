@@ -9,7 +9,9 @@ from typing import Literal, get_args
 type JSONValue = (
     bool | int | float | str | list[JSONValue] | dict[str, JSONValue] | None
 )
-type Operation = Literal["separation", "recognition", "alignment", "pitch", "structure"]
+type Operation = Literal[
+    "separation", "recognition", "alignment", "pitch", "structure", "beat"
+]
 OPERATIONS = frozenset(get_args(Operation.__value__))
 PRODUCTION_APP_NAME = "audio-inference-v7"
 

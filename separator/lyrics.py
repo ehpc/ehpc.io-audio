@@ -351,8 +351,135 @@ class LyricLineProjection:
     words: list[LyricLineWord]
 
 
-def ordered_lyric_lines(transcript: Transcript) -> list[LyricLineProjection]:
-    """Project stored evidence without modifying the transcript or inventing ends."""
+def _split_asr_line(
+    line: LyricLineProjection, transcript: Transcript
+) -> list[LyricLineProjection]:
+    """Split only fully aligned text, at measured word boundaries."""
+    from separator.lyrics_reference import _TOKEN, tokens  # noqa: PLC0415
+
+    matches = list(_TOKEN.finditer(line.text))
+    positions = line.words
+    if (
+        len(matches) < 4
+        or len(matches) != len(positions)
+        or any(
+            not isfinite(word.start_s) or not isfinite(word.end_s)
+            for word in transcript.words
+        )
+        or line.onset_s is None
+        or line.end_s is None
+        or not isfinite(line.onset_s)
+        or not isfinite(line.end_s)
+    ):
+        return [line]
+    indices = [position.word_index for position in positions]
+    if any(
+        position.token_index != index
+        or not 0 <= position.word_index < len(transcript.words)
+        for index, position in enumerate(positions)
+    ):
+        return [line]
+    words = [transcript.words[index] for index in indices]
+    if (
+        len(set(indices)) != len(indices)
+        or any(
+            not isfinite(word.start_s)
+            or not isfinite(word.end_s)
+            or not line.onset_s <= word.start_s < word.end_s <= line.end_s
+            or tokens(word.text) != tokens(match.group())
+            for word, match in zip(words, matches, strict=True)
+        )
+        or any(left.end_s > right.start_s for left, right in pairwise(words))
+        or [
+            index
+            for index, word in enumerate(transcript.words)
+            if word.start_s < line.end_s and word.end_s > line.onset_s
+        ]
+        != indices
+    ):
+        return [line]
+
+    # A lexical boundary is usable only if whitespace separates the words.
+    # Keep the exact original characters, including punctuation and whitespace.
+    cuts: dict[int, int] = {}
+    for index in range(1, len(matches)):
+        between = line.text[matches[index - 1].end() : matches[index].start()]
+        whitespace = [i for i, char in enumerate(between) if char.isspace()]
+        if whitespace:
+            cuts[index] = matches[index - 1].end() + whitespace[-1] + 1
+
+    result = []
+    first, text_start = 0, 0
+    while (
+        len(line.text) - text_start > 70 or words[-1].end_s - words[first].start_s > 8
+    ):
+        candidates = [
+            index
+            for index, cut in cuts.items()
+            if index >= first + 2
+            and len(matches) - index >= 2
+            and cut - text_start >= 18
+        ]
+        if not candidates:
+            break
+        within = [
+            index
+            for index in candidates
+            if cuts[index] - text_start <= 70
+            and words[index - 1].end_s - words[first].start_s <= 8
+        ]
+        candidates = within or [candidates[0]]
+
+        def boundary_score(index: int) -> tuple[int, int]:
+            between = line.text[matches[index - 1].end() : cuts[index]]
+            punctuation = any(
+                char in ".!?;:,\u3002\uff01\uff1f\uff1b\uff0c" for char in between
+            )
+            gap = words[index].start_s - words[index - 1].end_s
+            return (2 if punctuation else 1 if gap >= 0.8 else 0, index)
+
+        end = max(candidates, key=boundary_score)
+        result.append(
+            LyricLineProjection(
+                line.text[text_start : cuts[end]],
+                line.source_kind,
+                line.source_index,
+                None,
+                words[first].start_s,
+                words[end - 1].end_s,
+                "acoustic",
+                [
+                    LyricLineWord(indices[index], index - first)
+                    for index in range(first, end)
+                ],
+            )
+        )
+        first, text_start = end, cuts[end]
+
+    if not result:
+        return [line]
+    result.append(
+        LyricLineProjection(
+            line.text[text_start:],
+            line.source_kind,
+            line.source_index,
+            None,
+            words[first].start_s,
+            words[-1].end_s,
+            "acoustic",
+            [
+                LyricLineWord(indices[index], index - first)
+                for index in range(first, len(matches))
+            ],
+        )
+    )
+    return result
+
+
+def ordered_lyric_lines(
+    transcript: Transcript, *, split_asr: bool = True
+) -> list[LyricLineProjection]:
+    """Project evidence; unsplit mode recovers legacy learning identities."""
     from separator.lyrics_reference import tokens  # noqa: PLC0415
 
     review = transcript.reference
@@ -434,37 +561,49 @@ def ordered_lyric_lines(transcript: Transcript) -> list[LyricLineProjection]:
     segments = transcript.asr_extras if lines else transcript.segments
     kind = "asr-extra" if lines else "segment"
     for index, segment in enumerate(segments):
-        result.append(
-            LyricLineProjection(
-                segment.text,
-                kind,
-                index,
-                None,
-                segment.start_s,
-                segment.end_s,
-                "acoustic",
-                segment_words(segment),
-            )
+        line = LyricLineProjection(
+            segment.text,
+            kind,
+            index,
+            None,
+            segment.start_s,
+            segment.end_s,
+            "acoustic",
+            segment_words(segment),
         )
+        result.extend(_split_asr_line(line, transcript) if split_asr else [line])
     for index, word in enumerate(transcript.words):
         if (
             index in linked
             or (lines and word.origin != "asr-extra")
             or any(
-                segment.start_s <= word.start_s and word.end_s <= segment.end_s
+                (segment.start_s <= word.start_s and word.end_s <= segment.end_s)
+                or (
+                    not isfinite(word.start_s)
+                    and segment.start_s <= word.end_s <= segment.end_s
+                )
+                or (
+                    not isfinite(word.end_s)
+                    and segment.start_s <= word.start_s <= segment.end_s
+                )
                 for segment in segments
             )
         ):
             continue
+        valid_time = (
+            isfinite(word.start_s)
+            and isfinite(word.end_s)
+            and 0 <= word.start_s < word.end_s
+        )
         result.append(
             LyricLineProjection(
                 word.text,
                 "asr-word",
                 index,
                 None,
-                word.start_s,
-                word.end_s,
-                "acoustic",
+                word.start_s if valid_time else None,
+                word.end_s if valid_time else None,
+                "acoustic" if valid_time else "unknown",
                 [LyricLineWord(index, 0)],
             )
         )

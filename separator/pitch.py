@@ -5,6 +5,7 @@ from dataclasses import asdict, dataclass, field, replace
 from math import floor, isfinite
 from typing import Literal
 
+from separator.beats import Beat, BeatGrid
 from separator.lyrics import TranscriptWord
 from separator.music import LETTERS, NATURALS, diatonic_scale, spelled_note
 
@@ -109,6 +110,7 @@ class PitchAnalysis:
     model: str = MODEL
     word_alignment: str | None = None
     version: int = 2
+    beat_grid: BeatGrid | None = None
 
     def __post_init__(self) -> None:
         if (
@@ -135,6 +137,10 @@ class PitchAnalysis:
                 for index in note.word_indices
             ):
                 raise ValueError("Invalid pitch word association")
+        if self.beat_grid is not None and any(
+            beat.time_s > self.duration_s for beat in self.beat_grid.beats
+        ):
+            raise ValueError("Beat events exceed the audio duration")
 
 
 def pitch_to_json(analysis: PitchAnalysis) -> str:
@@ -158,6 +164,11 @@ def pitch_from_json(data: str) -> PitchAnalysis:
         for track in value["tracks"]
     ]
     value["words"] = [TranscriptWord(**word) for word in value.get("words", [])]
+    if value.get("beat_grid") is not None:
+        grid = value["beat_grid"]
+        value["beat_grid"] = BeatGrid(
+            grid["model"], tuple(Beat(**b) for b in grid["beats"])
+        )
     return PitchAnalysis(**value)
 
 
@@ -265,6 +276,15 @@ def transform_analysis(
         source,
         duration_s=source.source_duration_s / rate,
         tracks=tracks,
+        beat_grid=replace(
+            source.beat_grid,
+            beats=tuple(
+                replace(beat, time_s=beat.time_s / rate)
+                for beat in source.beat_grid.beats
+            ),
+        )
+        if source.beat_grid is not None
+        else None,
         words=aligned,
         pitch_shift_semitones=pitch_semitones,
         tempo_percent=tempo_percent,
@@ -283,6 +303,15 @@ def restore_source_analysis(analysis: PitchAnalysis) -> PitchAnalysis:
         duration_s=analysis.source_duration_s,
         pitch_shift_semitones=0,
         tempo_percent=100,
+        beat_grid=replace(
+            analysis.beat_grid,
+            beats=tuple(
+                replace(beat, time_s=beat.time_s * rate)
+                for beat in analysis.beat_grid.beats
+            ),
+        )
+        if analysis.beat_grid is not None
+        else None,
         words=[
             replace(word, start_s=word.start_s * rate, end_s=word.end_s * rate)
             for word in analysis.words

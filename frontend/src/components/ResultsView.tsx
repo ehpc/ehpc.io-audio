@@ -46,13 +46,23 @@ const StemCard: Component<{ identity: string; choices: Choice[]; originalKey?: s
   </Card>;
 };
 
-type ResultsViewProps = { detail: SongDetail; onReset: () => void; scrollRequest?: HistoryScrollRequest | null; refreshToken: number; onStaleDetail: (songId: number) => void; onVerificationNeeded?: (job: JobDTO) => void };
+type ResultsViewProps = { detail: SongDetail; onReset: () => void; scrollRequest?: HistoryScrollRequest | null; refreshToken: number; onStaleDetail: (songId: number) => void; onVerificationNeeded?: (job: JobDTO) => void; onAnalyzeBeats?: (job: JobDTO) => Promise<void> };
 const ResultsPanel: Component<ResultsViewProps> = props => {
   const [karaokeKey, setKaraokeKey] = createSignal("");
   const [pitchedKey, setPitchedKey] = createSignal("");
   const [works, setWorks] = createSignal<Record<string, JobDTO>>({});
   const [lyricSeek, setLyricSeek] = createSignal<{ token: number; seconds: number; target: string }>();
   let seekToken = 0;
+  const [analyzingBeats, setAnalyzingBeats] = createSignal(false);
+  const [beatError, setBeatError] = createSignal("");
+  const analyzeSelectedBeats = async (job: JobDTO) => {
+    if (!props.onAnalyzeBeats || analyzingBeats()) return;
+    setAnalyzingBeats(true);
+    setBeatError("");
+    try { await props.onAnalyzeBeats(job); }
+    catch (error) { setBeatError(error instanceof Error ? error.message : "Could not analyze beats."); }
+    finally { setAnalyzingBeats(false); }
+  };
   const [errors, setErrors] = createSignal<Record<string, string>>({});
   const pending = new Map<string, number>();
   const verificationNotified = new Set<string>();
@@ -192,7 +202,13 @@ const ResultsPanel: Component<ResultsViewProps> = props => {
           <h3 class="inline-flex items-center gap-2 text-base font-semibold"><OutputIcon label="Karaoke with pitches" identity="karaoke" /> Karaoke with pitches</h3>
           <Show when={karaokeVariants().length > 1}><label class="block">Karaoke version <select aria-label="Karaoke version" value={variantKey(karaoke()!)} onChange={event => { setLyricSeek(undefined); setKaraokeKey(event.currentTarget.value); }}><For each={karaokeVariants()}>{variant => <option value={variantKey(variant)}>{variant.originalReference ? "Original · " : ""}{variantLabel(variant)}</option>}</For></select></label></Show>
           <Show when={karaoke()?.originalReference}><p class="text-xs text-muted-foreground">Original recording at its original pitch and tempo. Isolated backing tracks are available in generated versions.</p></Show>
-          <Show when={karaokeJob()} fallback={<Show when={!errors()[cacheKey(karaoke()?.karaoke_work_id, karaoke()?.karaoke_revision, karaoke()?.originalReference)]}><p role="status">Loading karaoke…</p></Show>}>{job => <PitchView job={job()} outputs={karaoke()?.outputs ?? []} originalWorkId={props.detail.summary.original_work_id} originalReference={karaoke()?.originalReference} lyricSeek={karaoke() && lyricSeek()?.target === targetIdentity(karaoke()!) ? lyricSeek() : undefined} />}</Show>
+          <Show when={karaokeJob()} fallback={<Show when={!errors()[cacheKey(karaoke()?.karaoke_work_id, karaoke()?.karaoke_revision, karaoke()?.originalReference)]}><p role="status">Loading karaoke…</p></Show>}>{job => <>
+            <Show when={!job().pitch?.beat_grid?.beats.length && props.onAnalyzeBeats}>
+              <Button type="button" variant="outline" disabled={analyzingBeats()} onClick={() => void analyzeSelectedBeats(job())}>{analyzingBeats() ? "Starting beat analysis…" : "Analyze beats"}</Button>
+              <Show when={beatError()}><p role="alert">{beatError()}</p></Show>
+            </Show>
+            <PitchView job={job()} outputs={karaoke()?.outputs ?? []} originalWorkId={props.detail.summary.original_work_id} originalReference={karaoke()?.originalReference} lyricSeek={karaoke() && lyricSeek()?.target === targetIdentity(karaoke()!) ? lyricSeek() : undefined} />
+          </>}</Show>
         </CardContent></Card>
       </section>
     </Show>
@@ -219,7 +235,7 @@ const ResultsPanel: Component<ResultsViewProps> = props => {
 
 const ResultsView: Component<ResultsViewProps> = props => (
   <For each={[props.detail.summary.id]}>{() => <ResultsPanel detail={props.detail} onReset={props.onReset}
-    scrollRequest={props.scrollRequest} refreshToken={props.refreshToken} onStaleDetail={props.onStaleDetail} onVerificationNeeded={props.onVerificationNeeded} />}</For>
+    scrollRequest={props.scrollRequest} refreshToken={props.refreshToken} onStaleDetail={props.onStaleDetail} onVerificationNeeded={props.onVerificationNeeded} onAnalyzeBeats={props.onAnalyzeBeats} />}</For>
 );
 
 export default ResultsView;

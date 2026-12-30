@@ -182,6 +182,11 @@ export interface PitchTrackDTO {
   contour?: PitchContourPointDTO[];
   contour_model?: string | null;
 }
+export interface BeatGridDTO {
+  model: string;
+  beats: { time_s: number; is_downbeat: boolean; confidence: number | null }[];
+}
+
 
 export interface PitchAnalysisDTO {
   version: number;
@@ -195,6 +200,7 @@ export interface PitchAnalysisDTO {
   word_alignment: string | null;
   tracks: PitchTrackDTO[];
   words: AlignedWordDTO[];
+  beat_grid?: BeatGridDTO | null;
 }
 
 export interface LyricPitchTrackDTO {
@@ -821,6 +827,10 @@ export async function retryJob(id: number): Promise<SubmitResult> {
   }
   return (await res.json()) as SubmitResult;
 }
+export function analyzeBeats(id: number): Promise<SubmitResult> {
+  return authRequest(`/jobs/${id}/analyze-beats`, { method: "POST" });
+}
+
 export type LibrarySort = "activity" | "usage" | "added";
 
 export function listSongs(sort: LibrarySort = "activity"): Promise<SongSummary[]> {

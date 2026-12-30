@@ -486,7 +486,7 @@ def _missing_coverage(
     missing = dict(required)
     for row in conn.execute(
         "SELECT j.id,j.options_json,j.coverage_json,j.result_manifest_json,"
-        "j.result_generation,j.transcript_json,"
+        "j.result_generation,j.transcript_json,j.pitch_json,"
         "j.transcript_json IS NOT NULL AS has_transcript,"
         "j.pitch_json IS NOT NULL AS has_pitch FROM jobs j "
         "JOIN library_song_jobs m ON m.job_id=j.id "
@@ -531,6 +531,14 @@ def _missing_coverage(
             elif key == "lyrics" and current_lyrics:
                 del missing[key]
             elif key == "pitch" and row["has_pitch"]:
+                try:
+                    has_beats = isinstance(
+                        json.loads(row["pitch_json"]).get("beat_grid"), dict
+                    )
+                except (TypeError, ValueError, AttributeError):
+                    has_beats = False
+                if not has_beats:
+                    continue
                 vocals = any(
                     entry.get("label") == "vocals"
                     and isinstance(entry.get("filename"), str)

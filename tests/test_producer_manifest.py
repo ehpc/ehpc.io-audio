@@ -431,7 +431,17 @@ def test_capture_reads_explicit_environments_and_hashes_each_asset_once(
         ("/retained/asr/bin/python", cache_versions.ASR_PACKAGES),
         ("/retained/asr/bin/python", cache_versions.ALIGNMENT_PACKAGES),
         ("/retained/structure/bin/python", cache_versions.STRUCTURE_PACKAGES),
-        ("/retained/pitch/bin/python", cache_versions.PITCH_PACKAGES),
+        (
+            "/retained/pitch/bin/python",
+            tuple(
+                dict.fromkeys(
+                    (
+                        *cache_versions.PITCH_PACKAGES,
+                        *cache_versions.BEAT_PACKAGES,
+                    )
+                )
+            ),
+        ),
     ]
     assert captured.models == expected.models
     assert identities(captured) == identities(expected)

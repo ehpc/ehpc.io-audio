@@ -20,6 +20,7 @@ from separator.lyrics import (
     UntimedRecognition,
     ordered_lyric_lines,
     transcript_export_text,
+    transcript_from_json,
 )
 from separator.lyrics_reference import (
     AcousticEvidence,
@@ -990,3 +991,134 @@ def test_segment_covered_words_are_not_exported_twice():
         words=[TranscriptWord(2, 3, "amber")],
     )
     assert transcript_export_text(transcript).count("amber") == 1
+
+
+def test_long_asr_projection_splits_on_measured_boundaries_without_losing_text():
+    text = (
+        "Amber lanterns flicker beside the quiet river "
+        "silver branches sway above the sleeping meadow "
+        "distant windows shimmer through the evening mist"
+    )
+    heard_words = words(text, 2)
+    transcript = Transcript(
+        segments=[TranscriptSegment(1, 30, text)], words=heard_words
+    )
+    before = asdict(transcript)
+    projected = ordered_lyric_lines(transcript)
+
+    assert len(projected) >= 3
+    assert "".join(line.text for line in projected) == text
+    assert all(
+        (line.source_kind, line.source_index) == ("segment", 0) for line in projected
+    )
+    assert [p.word_index for line in projected for p in line.words] == list(
+        range(len(heard_words))
+    )
+    for line in projected:
+        assert [p.token_index for p in line.words] == list(range(len(line.words)))
+        assert line.onset_s == heard_words[line.words[0].word_index].start_s
+        assert line.end_s == heard_words[line.words[-1].word_index].end_s
+    assert asdict(transcript) == before
+
+
+def test_long_asr_projection_prefers_punctuation_and_actual_pause():
+    text = (
+        "Amber lanterns glow brightly, silver branches are moving gently "
+        "while distant windows shimmer in the evening breeze"
+    )
+    heard_words = words(text, 1)
+    # A significant measured pause precedes "while".
+    pause = text.split().index("while")
+    heard_words = [
+        replace(
+            word,
+            start_s=word.start_s + (1 if i >= pause else 0),
+            end_s=word.end_s + (1 if i >= pause else 0),
+        )
+        for i, word in enumerate(heard_words)
+    ]
+    transcript = Transcript(
+        segments=[TranscriptSegment(0, 30, text)], words=heard_words
+    )
+    projected = ordered_lyric_lines(transcript)
+    assert projected[0].text.rstrip().endswith(",")
+    assert any(line.text.startswith("while") for line in projected)
+    assert "".join(line.text for line in projected) == text
+
+
+@pytest.mark.parametrize("damage", ["missing", "extra", "nonmonotonic", "nonfinite"])
+def test_long_asr_projection_keeps_uncertain_alignment_intact(damage):
+    text = (
+        "amber lanterns glow across the quiet meadow while silver branches gently sway"
+    )
+    heard_words = words(text)
+    if damage == "missing":
+        heard_words.pop(3)
+    elif damage == "extra":
+        heard_words.insert(3, TranscriptWord(3.7, 3.9, "unexpected"))
+    transcript = Transcript(
+        segments=[TranscriptSegment(0, 30, text)], words=heard_words
+    )
+    if damage == "nonmonotonic":
+        object.__setattr__(heard_words[3], "start_s", 1.2)
+    elif damage == "nonfinite":
+        object.__setattr__(heard_words[3], "start_s", float("nan"))
+    projected = ordered_lyric_lines(transcript)
+    assert len(projected) == 1
+    assert (projected[0].text, projected[0].onset_s, projected[0].end_s) == (
+        text,
+        0,
+        30,
+    )
+
+
+def test_asr_extra_splits_but_canonical_line_never_does():
+    text = (
+        "amber lanterns glow across the quiet meadow while silver branches gently sway"
+    )
+    heard_words = [replace(word, origin="asr-extra") for word in words(text, 1)]
+    transcript = Transcript(
+        reference=ReferenceReview("partial", "fixture", lines=[ReferenceLine(text)]),
+        asr_extras=[TranscriptSegment(0, 30, text)],
+        words=heard_words,
+    )
+    projected = ordered_lyric_lines(transcript)
+    assert (projected[0].source_kind, projected[0].text) == ("canonical", text)
+    assert len(projected) > 2
+    assert all(line.source_kind == "asr-extra" for line in projected[1:])
+    assert "".join(line.text for line in projected[1:]) == text
+
+
+def test_split_cues_keep_language_token_boundaries_and_punctuation():
+    text = (
+        "오늘 밤에는 can't stop 빛나는 별들을 바라보며 "
+        "다시 노래해요 마음속에 조용한 바람이 불어옵니다"
+    )
+    transcript = Transcript(
+        segments=[TranscriptSegment(0, 30, text)], words=words(text)
+    )
+    projected = ordered_lyric_lines(transcript)
+    assert len(projected) > 1
+    assert "".join(line.text for line in projected) == text
+    for line in projected:
+        expected = lyrics_reference.tokens(line.text)
+        assert [
+            lyrics_reference.tokens(transcript.words[position.word_index].text)[0]
+            for position in line.words
+        ] == expected
+        assert [position.token_index for position in line.words] == list(
+            range(len(expected))
+        )
+
+
+def test_cached_asr_segments_project_at_read_time_without_rewriting_evidence():
+    text = (
+        "amber lanterns glow across the quiet meadow while silver branches gently sway"
+    )
+    original = Transcript(segments=[TranscriptSegment(0, 30, text)], words=words(text))
+    cached = json.dumps(asdict(original))
+    restored = transcript_from_json(cached)
+    projected = ordered_lyric_lines(restored)
+    assert len(projected) > 1
+    assert "".join(line.text for line in projected) == text
+    assert asdict(restored) == asdict(original)

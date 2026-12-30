@@ -69,10 +69,18 @@ export default function TimelineKaraoke(props: TimelineKaraokeProps) {
     const active = current();
     if (!active) return null;
     const isExtra = (line: KaraokeLine) => line.sourceKind === "asr-extra" || line.sourceKind === "asr-word";
+    const index = all.indexOf(active);
     if (isExtra(active)) {
+      const following = all[index + 1];
+      const projected = props.job.transcript?.presentation_lines;
+      // Split ASR-extra cues retain their original segment provenance. Preview
+      // the next part of that segment, not unrelated ad-libs.
+      if (following?.sourceKind === "asr-extra" && following.timing
+        && projected?.[index]?.source_kind === "asr-extra"
+        && projected[index + 1]?.source_kind === "asr-extra"
+        && projected[index].source_index === projected[index + 1].source_index) return following;
       return all.find(line => !isExtra(line) && line.timing && line.timing.start_s > props.position) ?? null;
     }
-    const index = all.indexOf(active);
     return all.slice(index + 1).find(line => !isExtra(line) && line.timing !== null) ?? null;
   });
   const unscheduled = createMemo(() => lines().filter(line => line.projected && !line.timing));
@@ -125,8 +133,9 @@ export default function TimelineKaraoke(props: TimelineKaraokeProps) {
         for (const row of rows) {
           const range = document.createRange();
           range.selectNodeContents(row);
-          if (range.getBoundingClientRect().width > row.clientWidth) return false;
-          totalHeight += row.getBoundingClientRect().height;
+          const bounds = row.getBoundingClientRect();
+          if (range.getBoundingClientRect().width > bounds.width + 0.5) return false;
+          totalHeight += bounds.height;
         }
         return totalHeight <= height;
       };
@@ -219,7 +228,7 @@ export default function TimelineKaraoke(props: TimelineKaraokeProps) {
         </details>
       </Show>
     </div>
-    <section ref={reader} class="timeline-karaoke" classList={{ "timeline-karaoke-with-pitches": showPitches(), "timeline-karaoke-empty": !current(), "timeline-karaoke-translated": visibleRows().some(({ line }) => Boolean(display.translation(line.text))) }} tabIndex={0} aria-label="Current karaoke line" aria-live="off" style={{ "--karaoke-scale": (props.fontSize ?? LYRIC_FONT.default) / 100 }}
+    <section ref={reader} class="timeline-karaoke" classList={{ "timeline-karaoke-with-pitches": showPitches(), "timeline-karaoke-empty": !current(), "timeline-karaoke-translated": visibleRows().some(({ line }) => Boolean(display.translation(line.text))), "timeline-karaoke-fallback": visibleRows().some(({ line }) => line.sourceKind === "segment" || line.sourceKind === "asr-extra") }} tabIndex={0} aria-label="Current karaoke line" aria-live="off" style={{ "--karaoke-scale": (props.fontSize ?? LYRIC_FONT.default) / 100 }}
       onClick={event => {
         if (event.target instanceof Element && !event.target.closest(".timeline-karaoke-pitches, .timeline-karaoke-line-pitches")) {
           (event.target.closest<HTMLElement>('[aria-label="Current lyrics"], [aria-label="Next lyrics"]') ?? reader)?.focus({ preventScroll: true });
@@ -242,7 +251,7 @@ export default function TimelineKaraoke(props: TimelineKaraokeProps) {
             });
           });
           const lineLabels = createMemo(() => line.pitchAssociation ? associatedLabels(line.pitchAssociation.tracks) : []);
-          return <p ref={row} class="timeline-karaoke-line" classList={{ "timeline-karaoke-next": line !== current(), "timeline-karaoke-slide": line === current() && sliding() }}
+          return <p ref={row} class="timeline-karaoke-line" classList={{ "timeline-karaoke-next": line !== current(), "timeline-karaoke-slide": line === current() && sliding(), "timeline-karaoke-fallback-line": line.sourceKind === "segment" || line.sourceKind === "asr-extra" }}
             role="group" aria-label={line === current() ? "Current lyrics" : "Next lyrics"} tabIndex={0}>
             <Show when={showPitches() && lineLabels().length > 0}>
               <span class="timeline-karaoke-line-pitches" role="group" tabIndex={0}

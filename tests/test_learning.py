@@ -1,6 +1,7 @@
 """End-to-end regressions for the private guided-recall document and state."""
 
 import asyncio
+import hashlib
 import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -814,3 +815,86 @@ def test_unavailable_source_does_not_swallow_consumer_io_error(client):
     assert stored_job is not None
     with pytest.raises(OSError, match="consumer I/O failed"):
         results._with_source(stored_job, fail)
+
+
+def test_split_asr_cues_inherit_existing_recall_without_rewriting_old_state(client):
+    text = (
+        "we are checking how a longer spoken passage is divided into smaller "
+        "readable cues while keeping every original word and all previous practice"
+    )
+    words = text.split()
+    heard = [
+        TranscriptWord(i * 0.5, i * 0.5 + 0.4, word) for i, word in enumerate(words)
+    ]
+    end = len(words) * 0.5
+    document = Transcript(
+        segments=[
+            TranscriptSegment(0, end, text),
+            TranscriptSegment(end + 1, end + 2, "Closing phrase"),
+        ],
+        words=heard,
+    )
+    jid = job(client, document=document)
+    owner = client.get("/api/auth/me").json()["id"]
+
+    def previous_hash(value):
+        return hashlib.sha256(
+            json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()
+        ).hexdigest()
+
+    old_version = previous_hash([text, "Closing phrase"])
+    old_line = previous_hash([0, text])
+    old_tail = previous_hash([1, "Closing phrase"])
+    old_state = {
+        "hint_level": "hidden",
+        "section_id": None,
+        "line_id": old_line,
+        "difficulties": {old_line: 3, old_tail: 5},
+        "cursor": 1,
+        "round": 2,
+    }
+    source_digest = hashlib.sha256(SOURCE).hexdigest()
+    encoded_old = json.dumps(old_state)
+    with db._session() as conn:
+        conn.execute(
+            "INSERT INTO learning_progress VALUES (?,?,?,?)",
+            (owner, source_digest, old_version, encoded_old),
+        )
+    current = get(client, jid)
+    assert current["document_version"] != old_version
+    cues, tail = current["lines"][:-1], current["lines"][-1]
+    assert len(cues) > 1 and "".join(line["text"] for line in cues) == text
+    assert current["progress"]["hint_level"] == "hidden"
+    assert current["progress"]["line_id"] == cues[0]["id"]
+    assert current["progress"]["difficulties"] == {
+        **{line["id"]: 3 for line in cues},
+        tail["id"]: 5,
+    }
+    with db._session() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM learning_progress").fetchone()[0] == 1
+    persisted = patch(client, jid, current, hint_level="hidden")
+    with db._session() as conn:
+        saved = json.loads(
+            conn.execute(
+                "SELECT state_json FROM learning_progress WHERE principal_id=? "
+                "AND source_digest=? AND document_version=?",
+                (owner, source_digest, current["document_version"]),
+            ).fetchone()[0]
+        )
+        assert saved["cursor"] == len(cues) and saved["round"] == 2
+        assert (
+            conn.execute(
+                "SELECT state_json FROM learning_progress WHERE principal_id=? "
+                "AND source_digest=? AND document_version=?",
+                (owner, source_digest, old_version),
+            ).fetchone()[0]
+            == encoded_old
+        )
+    updated = review(client, jid, persisted, cues[0]["id"], "remembered")
+    assert updated["progress"]["difficulties"][cues[0]["id"]] == 2
+    assert get(client, jid)["progress"] == updated["progress"]
+    unrelated = get(
+        client, job(client, source=b"different recording", document=document)
+    )
+    assert unrelated["progress"]["hint_level"] == "full"
+    assert unrelated["progress"]["difficulties"] == {}

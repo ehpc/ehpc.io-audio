@@ -1,4 +1,5 @@
 import asyncio
+import tempfile
 from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import quote
@@ -27,8 +28,9 @@ from backend.pitch_reference import persist_pitch_vocals
 from backend.playback import listening_path
 from backend.session import get_session_id
 from backend.source_identity import source_identity
-from separator.artifact_cache import async_locked
-from separator.audio import transposed_key
+from separator import cache_versions
+from separator.artifact_cache import async_locked, cache_key, cached_bytes, digest
+from separator.audio import mix_audio, transposed_key
 from separator.lyrics import transcript_export_text
 from separator.pitch import pitch_from_json, pitch_to_json, respell_analysis
 from separator.pitched_lyrics import pitched_lyrics_document, pitched_lyrics_text
@@ -180,6 +182,32 @@ async def recover_pitch_vocals(
     return Response(status_code=204)
 
 
+def _legacy_three_stem_mix(job: JobRecord) -> Path | None:
+    assert job.result_manifest is not None
+    entries = {entry.label: entry for entry in job.result_manifest}
+    labels = [job.options.component_label(part) for part in ("drums", "bass", "vocals")]
+    if any(label not in entries for label in labels):
+        return None
+    inputs = [result_directory(job) / entries[label].filename for label in labels]
+    if not all(path.is_file() for path in inputs):
+        return None
+    key = cache_key(
+        cache_versions.MIX,
+        cache_versions.binary_revision("ffmpeg"),
+        sorted(digest(path.read_bytes()) for path in inputs),
+    )
+    root = config.DATA_DIR / "artifacts" / "legacy-output-mixes"
+
+    def produce() -> bytes:
+        with tempfile.TemporaryDirectory(prefix="karaoke-mix-") as directory:
+            output = Path(directory) / "mix.mp3"
+            mix_audio(inputs, output)
+            return output.read_bytes()
+
+    cached_bytes(root, key, produce)
+    return root / f"{key}.bin"
+
+
 @router.get("/jobs/{job_id}/results/{label}")
 @router.head("/jobs/{job_id}/results/{label}", include_in_schema=False)
 async def get_result(
@@ -198,6 +226,20 @@ async def get_result(
         raise HTTPException(404, "result not found")
 
     entry = next((e for e in job.result_manifest if e.label == label), None)
+    if entry is None and label == "drums-bass-vocals":
+        path = await _tracked_thread(_legacy_three_stem_mix, job)
+        if path is None:
+            raise HTTPException(404, "result not found")
+        if playback:
+            return await _listening_response(job, path, "audio/mpeg", revalidate=True)
+        return FileResponse(
+            path,
+            media_type="audio/mpeg",
+            filename=download_filename(
+                job.title, job_id, label, job.options, job.original_key
+            ),
+            headers={"Cache-Control": "private, no-cache"},
+        )
     if entry is None:
         raise HTTPException(404, "result not found")
 

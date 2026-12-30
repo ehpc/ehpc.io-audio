@@ -16,14 +16,16 @@ from backend import config,db
 from backend.pitch_reference import persist_pitch_vocals
 from backend.queue import _persist_results
 from separator.pitch import pitch_from_json,pitch_to_json
+from separator.stems import StemResult
 assert config.QUEUE_CONCURRENCY == 0
 assert config.DATA_DIR.resolve() == Path(os.environ['E2E_DATA_DIR']).resolve()
 job=db.get_job(int(sys.argv[1]))
 source=(config.UPLOADS_DIR / str(job.id) / job.source_value).read_bytes()
 converted=subprocess.run(['ffmpeg','-hide_banner','-loglevel','error','-i','pipe:0','-t','20','-codec:a','libmp3lame','-f','mp3','pipe:1'],input=source,capture_output=True,check=True).stdout
 persist_pitch_vocals(job,converted)
-manifest=_persist_results(job,{})
-db.mark_done(job.id,manifest,None,pitch_to_json(pitch_from_json(json.dumps(json.load(sys.stdin)['pitch']))))
+fixture=json.load(sys.stdin)
+manifest=_persist_results(job,{'drums-bass-vocals': StemResult(converted, 20)} if fixture.get('three_stem') else {})
+db.mark_done(job.id,manifest,None,pitch_to_json(pitch_from_json(json.dumps(fixture['pitch']))))
 `;
 
 for (const width of [390, 1440]) {
@@ -178,6 +180,71 @@ for (const width of [390, 1440]) {
       await expect.poll(() => page.evaluate(() => (window as unknown as { __pianoContexts: AudioContext[] }).__pianoContexts[1]?.state)).toBe('closed');
     }
     expect(await page.evaluate(() => (window as unknown as { __pianoContexts: AudioContext[] }).__pianoContexts.length)).toBe(width === 1440 ? 2 : 1);
+  });
+}
+
+for (const width of [390, 1440]) {
+  test(`detected beat grid and three-stem backing follow the output clock at ${width}px`, async ({ page }, info) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/');
+    const root = process.env.E2E_REPO_ROOT!;
+    const source = await readFile(resolve(root, 'tests/fixtures/auld-lang-syne-full.ogg'));
+    const fixture = JSON.parse(await readFile(resolve(root, 'frontend/e2e/fixtures/pitch-visual-window.json'), 'utf8'));
+    fixture.three_stem = true;
+    fixture.pitch.beat_grid = { model: 'fixture', beats: [
+      { time_s: 1, is_downbeat: false, confidence: 0.4 },
+      { time_s: 1.7, is_downbeat: true, confidence: 0.8 },
+      { time_s: 2.4, is_downbeat: false, confidence: null },
+    ] };
+    fixture.pitch.tracks[0].notes = [
+      { ...fixture.pitch.tracks[0].notes[0], start_s: 1, end_s: 4, midi: 60, note: 'C4' },
+      { ...fixture.pitch.tracks[0].notes[0], start_s: 5, end_s: 8, midi: 84, note: 'C6' },
+    ];
+    fixture.pitch.tracks[0].contour = [
+      { time_s: 1.2, frequency_hz: 523.25, confidence: 0.9 },
+      { time_s: 1.3, frequency_hz: 659.25, confidence: 0.9 },
+    ];
+    fixture.pitch.tracks.push({ label: 'bass', notes: [{ ...fixture.pitch.tracks[0].notes[0], midi: 40, note: 'E2', word_indices: [] }] });
+    const response = await page.request.post('/api/jobs', { headers: { Origin: process.env.E2E_BASE_URL! }, multipart: {
+      file: { name: 'rhythm.ogg', mimeType: 'audio/ogg', buffer: Buffer.concat([source, randomBytes(16)]) }, detect_pitch: 'true', tempo_percent: '125',
+    } });
+    expect(response.ok()).toBe(true);
+    const id = (await response.json()).work_id as number;
+    execFileSync('uv', ['run', 'python', '-c', seed, String(id)], { cwd: root, input: JSON.stringify(fixture), env: { ...process.env, UV_NO_SYNC: '1', DATA_DIR: process.env.E2E_DATA_DIR! } });
+    await page.reload();
+    const timeline = page.getByRole('region', { name: 'Scrollable vocal melody timeline' });
+    await expect(timeline.locator('.pitch-beat')).toHaveCount(3);
+    await expect(timeline.locator('.pitch-beat-strong')).toHaveCount(1);
+    const mix = page.getByRole('button', { name: 'Drums + Bass + Vocals' });
+    const metronome = page.getByRole('button', { name: 'Metronome' });
+    const microphone = page.getByRole('button', { name: 'Start microphone pitch detection' });
+    await expect(metronome).toBeEnabled();
+    expect(await metronome.evaluate((element, mic) => Boolean(element.compareDocumentPosition(mic) & Node.DOCUMENT_POSITION_FOLLOWING), await microphone.elementHandle())).toBe(true);
+    await metronome.click();
+    await expect(metronome).toHaveAttribute('aria-pressed', 'true');
+    await metronome.click();
+    await expect(metronome).toHaveAttribute('aria-pressed', 'false');
+    await expect(mix).toBeEnabled();
+    await mix.click();
+    await expect(mix).toHaveAttribute('aria-pressed', 'true');
+    await expect(timeline.locator('.pitch-note-bass')).toHaveCount(1);
+    const audio = page.locator('.pitch-view audio:not([hidden])');
+    await audio.evaluate(async (element: HTMLAudioElement) => { element.currentTime = 1.2; await element.play(); });
+    await expect.poll(() => timeline.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+    await page.waitForTimeout(350);
+    const firstRegister = await timeline.evaluate(element => element.scrollTop);
+    await audio.evaluate((element: HTMLAudioElement) => { element.currentTime = 1.3; });
+    await page.waitForTimeout(350);
+    expect(await timeline.evaluate(element => element.scrollTop)).toBe(firstRegister);
+    await audio.evaluate((element: HTMLAudioElement) => { element.currentTime = 5.2; });
+    await expect.poll(() => timeline.evaluate(element => element.scrollTop)).not.toBe(firstRegister);
+    await audio.evaluate((element: HTMLAudioElement) => element.pause());
+    await expect(timeline.locator('.pitch-beat-strong')).toHaveAttribute('data-time', '1.7');
+    await timeline.scrollIntoViewIfNeeded();
+    await info.attach('detected-rhythm-and-trio', { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
+    await page.getByRole('checkbox', { name: 'Show beat grid' }).uncheck();
+    await expect(timeline.locator('.pitch-beat')).toHaveCount(0);
   });
 }
 

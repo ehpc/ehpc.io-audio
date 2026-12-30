@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, onCleanup, onMount, Show, type Component } from "solid-js";
+import { createEffect, createSignal, For, onCleanup, onMount, Show, type Component, type JSX } from "solid-js";
 import { Button } from "~/components/button";
 import { Tooltip, TooltipTrigger } from "~/components/tooltip";
 import { createMicrophonePitchDetector, MICROPHONE_WINDOW_SIZE, type MicrophonePitch } from "~/lib/microphonePitch";
@@ -7,7 +7,7 @@ import { noteName } from "~/lib/pitchNotes";
 type MicrophoneState = "off" | "pending" | "listening";
 const CENTS_LIMIT = 25;
 
-const MicrophoneTuner: Component<{ onSample?: (pitch: MicrophonePitch | null, listening: boolean) => void; musicalKey?: string | null }> = props => {
+const MicrophoneTuner: Component<{ onSample?: (pitch: MicrophonePitch | null, listening: boolean) => void; musicalKey?: string | null; leading?: JSX.Element }> = props => {
   const [state, setState] = createSignal<MicrophoneState>("off");
   const [pitch, setPitch] = createSignal<MicrophonePitch | null>(null);
   const [error, setError] = createSignal("");
@@ -160,6 +160,7 @@ const MicrophoneTuner: Component<{ onSample?: (pitch: MicrophonePitch | null, li
   };
   const gauge = () => Math.max(-CENTS_LIMIT, Math.min(CENTS_LIMIT, pitch()?.cents ?? 0));
   return <section class="mic-tuner" aria-label="Live microphone pitch">
+    {props.leading}
     <Button type="button" variant="outline" class="mic-tuner-button" aria-label={state() === "off" ? "Start microphone pitch detection" : "Stop microphone pitch detection"}
       aria-pressed={state() !== "off"} onClick={toggle}>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">

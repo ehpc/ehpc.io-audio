@@ -314,7 +314,7 @@ describe("karaoke provenance and output clock", () => {
     expect(karaokeWordState(null, 99)).toEqual({ state: "untimed", progress: 0 });
   });
 
-  it("keeps repeated segments separate while estimating ambiguous missing words", () => {
+  it("keeps repeated segments separate without guessing unsupported words", () => {
     const source = job();
     source.transcript!.reference = null;
     source.transcript!.presentation_lines = [
@@ -329,7 +329,7 @@ describe("karaoke provenance and output clock", () => {
       word("Go", 10, 11.25), word("go", 11.25, 12.5), word("home", 12.5, 13.75)];
     const lines = karaokeLines(source);
     expect(lexicalWords(lines[0]).map(part => [part.timing, part.timingOrigin])).toEqual([
-      [{ start_s: 4, end_s: 5 }, "estimated"], [{ start_s: 5, end_s: 6 }, "estimated"], [{ start_s: 6, end_s: 7 }, "measured"],
+      [null, undefined], [null, undefined], [{ start_s: 6, end_s: 7 }, "measured"],
     ]);
     expect(lexicalWords(lines[1]).map(part => part.timing)).toEqual([
       { start_s: 8, end_s: 9 }, { start_s: 9, end_s: 10 }, { start_s: 10, end_s: 11 },
@@ -359,6 +359,70 @@ describe("karaoke provenance and output clock", () => {
 });
 
 describe("TimelineKaraoke reactive reader", () => {
+  it("advances projected fallback phrases at their measured times and keeps per-cue word pitches", () => {
+    const source = job();
+    source.transcript!.reference = null;
+    source.transcript!.words = [word("morning", 5, 6.25), word("harbor", 10, 11.25)];
+    source.transcript!.presentation_lines = [
+      { text: "Quiet morning", source_kind: "segment", source_index: 0, canonical_line_index: null, onset_s: 5, end_s: 8.75, onset_source: "acoustic", words: [{ word_index: 0, token_index: 1 }] },
+      { text: "Harbor lights", source_kind: "segment", source_index: 0, canonical_line_index: null, onset_s: 10, end_s: 13.75, onset_source: "acoustic", words: [{ word_index: 1, token_index: 0 }] },
+    ];
+    source.lyric_pitch_lines = source.transcript!.presentation_lines.map((line, index) => ({
+      source_kind: line.source_kind, source_index: line.source_index, canonical_line_index: null,
+      start_s: 4 + index * 4, end_s: 7 + index * 4, bounds_source: "acoustic",
+      words: [{ token_index: index === 0 ? 1 : 0, start_s: 4 + index * 4, end_s: 5 + index * 4, origin: "measured", tracks: [{ track_index: 0, note_indices: [index] }] }], tracks: [],
+    }));
+    const base = { start_s: 4, end_s: 5, midi: 60, frequency_hz: 261.6, cents: 0, confidence: 0.9, word_indices: [] };
+    const [position, setPosition] = createSignal(4.5);
+    render(() => <TimelineKaraoke job={source} position={position()} notes={[{ ...base, note: "C4" }, { ...base, note: "D4" }]} playing />);
+    expect(screen.getByRole("group", { name: "Current lyrics" })).toHaveTextContent("Quiet morning");
+    expect(screen.getByRole("group", { name: "Next lyrics" })).toHaveTextContent("Harbor lights");
+    fireEvent.click(screen.getByRole("button", { name: "Pitches" }));
+    expect(within(screen.getByRole("group", { name: "Current lyrics" })).getByRole("group", { name: "Pitches for morning: C4" })).toBeVisible();
+    setPosition(8.1);
+    const current = screen.getByRole("group", { name: "Current lyrics" });
+    expect(within(current).getByText("lights")).toBeVisible();
+    expect(within(current).getByText("Harbor")).toHaveAttribute("aria-current", "true");
+    expect(within(current).getByRole("group", { name: "Pitches for Harbor: D4" })).toBeVisible();
+    setPosition(4.5);
+    expect(within(screen.getByRole("group", { name: "Current lyrics" })).getByText("morning")).toBeVisible();
+  });
+
+  it("previews the next part of the same ASR-extra segment but not unrelated extras", () => {
+    const source = job();
+    source.transcript!.presentation_lines = [
+      { text: "First phrase", source_kind: "asr-extra", source_index: 4, canonical_line_index: null, onset_s: 5, end_s: 8.75, onset_source: "acoustic", words: [] },
+      { text: "Second phrase", source_kind: "asr-extra", source_index: 4, canonical_line_index: null, onset_s: 8.75, end_s: 12.5, onset_source: "acoustic", words: [] },
+      { text: "Separate adlib", source_kind: "asr-extra", source_index: 5, canonical_line_index: null, onset_s: 13, end_s: 15, onset_source: "acoustic", words: [] },
+      { text: "Canonical return", source_kind: "canonical", source_index: 0, canonical_line_index: 0, onset_s: 20, end_s: null, onset_source: "acoustic", words: [] },
+    ];
+    const [position, setPosition] = createSignal(4.5);
+    render(() => <TimelineKaraoke job={source} position={position()} />);
+    expect(screen.getByRole("group", { name: "Current lyrics" })).toHaveTextContent("First phrase");
+    expect(screen.getByRole("group", { name: "Next lyrics" })).toHaveTextContent("Second phrase");
+    setPosition(7.1);
+    expect(screen.getByRole("group", { name: "Current lyrics" })).toHaveTextContent("Second phrase");
+    expect(screen.getByRole("group", { name: "Next lyrics" })).toHaveTextContent("Canonical return");
+  });
+
+  it("retains a long unaligned fallback phrase as accessible text", () => {
+    const source = job();
+    const text = "A long unaligned phrase follows the shoreline without any reliable word anchors and keeps every word available to the reader";
+    source.transcript!.reference = null;
+    source.transcript!.words = [];
+    source.transcript!.presentation_lines = [
+      { text, source_kind: "segment", source_index: 0, canonical_line_index: null, onset_s: 5, end_s: 15, onset_source: "acoustic", words: [] },
+    ];
+    render(() => <TimelineKaraoke job={source} position={5} />);
+    const reader = screen.getByRole("region", { name: "Current karaoke line" });
+    const current = screen.getByRole("group", { name: "Current lyrics" });
+    expect(current).toHaveTextContent(text);
+    expect(reader).toHaveClass("timeline-karaoke-fallback");
+    expect(current).toHaveClass("timeline-karaoke-fallback-line");
+    expect(current).toHaveAttribute("tabindex", "0");
+    expect(current.querySelector("[aria-current]")).toBeNull();
+  });
+
   it("shows measured and estimated words without filling unsupported gaps", () => {
     const [position, setPosition] = createSignal(3);
     render(() => <TimelineKaraoke job={job()} position={position()} />);
@@ -438,8 +502,13 @@ describe("TimelineKaraoke reactive reader", () => {
     expect(region.querySelector("[aria-current]")).toHaveTextContent("known");
     setPosition(8.75);
     expect(screen.getByRole("group", { name: "Current lyrics" })).toHaveTextContent(text);
-    expect(region.querySelector("[aria-current]")).toHaveTextContent("after");
-    expect(within(screen.getByRole("group", { name: "Current lyrics" })).getByText("Before")).toHaveAttribute("data-timing", "estimated");
+    if (kind === "canonical") {
+      expect(region.querySelector("[aria-current]")).toHaveTextContent("after");
+      expect(within(screen.getByRole("group", { name: "Current lyrics" })).getByText("Before")).toHaveAttribute("data-timing", "estimated");
+    } else {
+      expect(region.querySelector("[aria-current]")).toBeNull();
+      expect(within(screen.getByRole("group", { name: "Current lyrics" })).getByText("Before")).toHaveAttribute("data-state", "untimed");
+    }
     setPosition(kind === "canonical" ? 9.5 : 9);
     expect(screen.getByRole("group", { name: "Current lyrics" })).toHaveTextContent("Next");
     if (kind === "segment") expect(region.querySelector("[aria-current]")).toBeNull();

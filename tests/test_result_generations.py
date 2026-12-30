@@ -1,6 +1,7 @@
 """Result readers select one published generation without mutating it."""
 
 import asyncio
+import json
 import sqlite3
 from pathlib import Path
 
@@ -49,6 +50,38 @@ def _put(job_id: int, generation: str | None, name: str, content: bytes) -> Path
     path = directory / name
     path.write_bytes(content)
     return path
+
+
+def test_legacy_three_stem_mix_uses_selected_generation(client, monkeypatch):
+    job_id = _job(client)
+    entries = [
+        ResultManifestEntry(
+            label=label, filename=f"{label}.mp3", size_bytes=1, duration_s=1
+        )
+        for label in ("drums", "bass", "vocals")
+    ]
+    with sqlite3.connect(config.DB_PATH) as connection:
+        connection.execute(
+            "UPDATE jobs SET result_manifest_json=? WHERE id=?",
+            (json.dumps([entry.model_dump() for entry in entries]), job_id),
+        )
+    calls = []
+
+    def mix(inputs, output):
+        calls.append(tuple(path.read_bytes() for path in inputs))
+        output.write_bytes(b"/".join(calls[-1]))
+
+    monkeypatch.setattr(results, "mix_audio", mix)
+    for generation, marker in (("first", b"1"), ("second", b"2")):
+        for label in ("drums", "bass", "vocals"):
+            _put(job_id, generation, f"{label}.mp3", marker + label.encode())
+    _select(job_id, "first")
+    url = f"/api/jobs/{job_id}/results/drums-bass-vocals"
+    assert client.get(url).content == b"1drums/1bass/1vocals"
+    assert client.get(url).content == b"1drums/1bass/1vocals"
+    _select(job_id, "second")
+    assert client.get(url).content == b"2drums/2bass/2vocals"
+    assert len(calls) == 2
 
 
 def test_generation_selection_and_inflight_snapshot(

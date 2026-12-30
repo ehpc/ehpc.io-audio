@@ -21,20 +21,17 @@ import argparse
 
 import modal
 
-from separator.cache_versions import PITCH_SOURCE_REVISION
+from separator.cache_versions import BEAT_SOURCE_REVISION
+from separator.producer_manifest import load_manifest
 
 
 def build_producer_image(app: modal.App) -> modal.Image:
     """Build only the isolated pitch environment atop the retained producer."""
     return (
-        modal.Image.from_id("im-tEk6TkOniS4zbFSdqBQsLv")
+        modal.Image.from_id(load_manifest("separator/model_manifest.json").image_id)
         .run_commands(
-            "/opt/lyrics-structure/bin/pip uninstall -y torchcrepe",
-            "python3.12 -m venv /opt/muscriptor",
-            "/opt/muscriptor/bin/pip install torch==2.8.0 torchaudio==2.8.0 "
-            "--index-url https://download.pytorch.org/whl/cu128",
-            "/opt/muscriptor/bin/pip install torch==2.8.0 torchaudio==2.8.0 "
-            f"'https://github.com/muscriptor/muscriptor/archive/{PITCH_SOURCE_REVISION}.tar.gz'",
+            "/opt/muscriptor/bin/pip install "
+            f"'https://github.com/CPJKU/beat_this/archive/{BEAT_SOURCE_REVISION}.tar.gz'",
         )
         .build(app)
     )

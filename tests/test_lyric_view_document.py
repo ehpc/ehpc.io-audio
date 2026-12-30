@@ -177,3 +177,31 @@ def test_historical_pitch_words_without_transcript():
     assert [(u.key, u.context) for u in doc.units] == [(display_key("사랑"), "사랑")]
     assert build_document(job, "english").units == []
     assert render_document(job, "revised", {doc.units[0].key: "sarang"}).rows == []
+
+
+def test_split_asr_words_use_each_cue_as_conversion_context():
+    text = (
+        "오늘 밤에는 조용한 강가에서 작은 별들이 반짝이고 "
+        "은빛 나뭇잎들이 부드러운 바람 따라 천천히 춤을 춥니다"
+    )
+    words = [
+        TranscriptWord(i + 1, i + 1.6, token) for i, token in enumerate(text.split())
+    ]
+    transcript = Transcript(
+        language="ko", segments=[TranscriptSegment(0, 30, text)], words=words
+    )
+    doc = build_document(job_for(transcript), "revised")
+    rows = [
+        row
+        for row in render_document(
+            job_for(transcript), "revised", {unit.key: unit.text for unit in doc.units}
+        ).rows
+        if row.key
+    ]
+    assert len(rows) > 1
+    assert "".join(row.source for row in rows) == text
+    units = {unit.key: unit for unit in doc.units}
+    for row in rows:
+        assert display_key(row.source) in units
+        for token in row.source.split():
+            assert units[display_key(token, row.source)].context == row.source

@@ -226,6 +226,7 @@ def run_separation(
     if options.detect_pitch:
         mixes.insert(0, ("drums-vocals", ("drums", "vocals")))
         mixes.insert(1, ("bass-vocals", ("bass", "vocals")))
+        mixes.insert(2, ("drums-bass-vocals", ("drums", "bass", "vocals")))
     for label, parts in mixes:
         output = tmp_dir / f"{label}.mp3"
         start = time.monotonic()

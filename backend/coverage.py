@@ -34,6 +34,7 @@ def output_identity(label: str, options: SeparationOptions) -> str:
         else {
             "drums-vocals": ("drums", "vocals"),
             "bass-vocals": ("bass", "vocals"),
+            "drums-bass-vocals": ("drums", "bass", "vocals"),
         }.get(label)
     )
     if components is not None:
@@ -52,6 +53,7 @@ def output_display_name(label: str, options: SeparationOptions) -> str:
         else {
             "drums-vocals": ("drums", "vocals"),
             "bass-vocals": ("bass", "vocals"),
+            "drums-bass-vocals": ("drums", "bass", "vocals"),
         }.get(label)
     )
     name = options.display_name(label)
@@ -227,6 +229,7 @@ def signatures(options: SeparationOptions) -> dict[str, str]:
             else {
                 "drums-vocals": ("drums", "vocals"),
                 "bass-vocals": ("bass", "vocals"),
+                "drums-bass-vocals": ("drums", "bass", "vocals"),
             }.get(label)
         )
         labels = (
@@ -261,6 +264,7 @@ def signatures(options: SeparationOptions) -> dict[str, str]:
         identities["pitch"] = cache_key(
             stems(pitch_labels),
             producer().operation_identity("pitch"),
+            producer().operation_identity("beat"),
             pitch_labels,
             [
                 CONTOUR_MODEL,

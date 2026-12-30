@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { createSignal } from "solid-js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { JobDTO, PitchAnalysisDTO, SongOutputRef } from "~/api";
+import { BeatMetronome } from "~/lib/beatMetronome";
 import { TimingAudio } from "~/lib/timingAudio";
 import KaraokePitchView from "./PitchView";
 import TranscriptView from "./TranscriptView";
@@ -315,9 +316,9 @@ it("centers active reference notes smoothly without overriding a manual vertical
   expect(player.viewport.scrollTop).toBe(disabled);
 });
 
-it.each(["Bass", "Bass + Vocals"])("follows vocals over %s and an instrument selection, holding through vocal rests", name => {
+it.each(["Bass", "Bass + Vocals", "Drums + Bass + Vocals"])("follows vocals over %s and an instrument selection, holding through vocal rests", name => {
   const source = job();
-  source.manifest!.push(...["bass", "bass-vocals"].map(label => ({ label, filename: `${label}.mp3`, download_name: `${label}.mp3`, duration_s: 70, size_bytes: 1 })));
+  source.manifest!.push(...["bass", "bass-vocals", "drums-bass-vocals"].map(label => ({ label, filename: `${label}.mp3`, download_name: `${label}.mp3`, duration_s: 70, size_bytes: 1 })));
   const note = pitch.tracks[0].notes[0];
   source.pitch = { ...pitch, tracks: [
     { label: "vocals", notes: [{ ...note, midi: 80, start_s: 1, end_s: 3 }] },
@@ -331,7 +332,7 @@ it.each(["Bass", "Bass + Vocals"])("follows vocals over %s and an instrument sel
   vi.spyOn(performance, "now").mockReturnValue(0);
   const player = scrollPlayer(source);
   player.state.paused = true;
-  const background = chooseBackground(name === "Bass" ? /^Bass \(pitch/ : /^Bass \+ Vocals/);
+  const background = chooseBackground(name === "Bass" ? /^Bass \(pitch/ : name === "Bass + Vocals" ? /^Bass \+ Vocals/ : /^Drums \+ Bass \+ Vocals/);
   Object.defineProperty(background, "paused", { configurable: true, value: false });
   const vocalRect = player.viewport.querySelector(".pitch-note:not(.pitch-note-bass) rect")!;
   const vocalTarget = Number(vocalRect.getAttribute("y")) + 10 - 72;
@@ -347,15 +348,15 @@ it.each(["Bass", "Bass + Vocals"])("follows vocals over %s and an instrument sel
   fireEvent.timeUpdate(background);
   frame();
   expect(player.viewport.scrollTop).toBe(vocalTarget);
-  expect(screen.getByRole("button", { name: name === "Bass" ? /^Bass \(pitch/ : /^Bass \+ Vocals/ })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("button", { name: name === "Bass" ? /^Bass \(pitch/ : name === "Bass + Vocals" ? /^Bass \+ Vocals/ : /^Drums \+ Bass \+ Vocals/ })).toHaveAttribute("aria-pressed", "true");
 });
 
-it("follows a confident current vocal contour rather than a simultaneous bass note", () => {
+it("follows discrete vocal notes rather than a changing contour or simultaneous bass", () => {
   const source = job();
   const note = pitch.tracks[0].notes[0];
   source.pitch = { ...pitch, tracks: [
     { label: "vocals", notes: [{ ...note, midi: 60, start_s: 1, end_s: 3 }],
-      contour: [{ time_s: 2, frequency_hz: 523.2511306, confidence: 0.9 }] },
+      contour: [{ time_s: 2, frequency_hz: 523.2511306, confidence: 0.9 }, { time_s: 2.2, frequency_hz: 659.255, confidence: 0.9 }] },
     { label: "bass", notes: [{ ...note, midi: 40, start_s: 1, end_s: 3 }] },
   ] };
   const frames = new Map<number, FrameRequestCallback>();
@@ -368,7 +369,106 @@ it("follows a confident current vocal contour rather than a simultaneous bass no
   player.viewport.scrollTop = 0;
   player.time(2);
   [...frames.values()].forEach(callback => callback(250));
-  expect(player.viewport.scrollTop).toBeCloseTo(noteY + 10 - 72 - 12 * 24, 2);
+  frames.clear();
+  expect(player.viewport.scrollTop).toBeCloseTo(noteY + 10 - 72, 2);
+  player.time(2.2);
+  [...frames.values()].forEach(callback => callback(250));
+  expect(player.viewport.scrollTop).toBeCloseTo(noteY + 10 - 72, 2);
+});
+
+it("holds the register when vocals have only contour samples and no notes", () => {
+  const source = job();
+  source.pitch = { ...pitch, tracks: [
+    { label: "vocals", notes: [], contour: [{ time_s: 2, frequency_hz: 880, confidence: 0.9 }] },
+    { label: "guitar", notes: [{ ...pitch.tracks[0].notes[0], midi: 40, start_s: 1, end_s: 3 }] },
+  ] };
+  const frame = animationFrames();
+  const player = scrollPlayer(source);
+  player.viewport.scrollTop = 180;
+  player.time(2);
+  frame();
+  expect(player.viewport.scrollTop).toBe(180);
+});
+
+it("draws detected beats at output time across zoom, seeks, and backing changes", () => {
+  const source = job();
+  source.pitch = { ...pitch, beat_grid: { model: "fixture", beats: [
+    { time_s: 1.25, is_downbeat: false, confidence: null },
+    { time_s: 1.8, is_downbeat: true, confidence: 0.8 },
+    { time_s: 2.6, is_downbeat: false, confidence: 0.4 },
+  ] } };
+  render(() => <PitchView job={source} />);
+  const beats = () => [...document.querySelectorAll<SVGLineElement>(".pitch-svg .pitch-beat")];
+  expect(beats().map(line => line.getAttribute("x1"))).toEqual(["125", "180", "260"]);
+  expect(beats().map(line => line.classList.contains("pitch-beat-strong"))).toEqual([false, true, false]);
+  expect(document.querySelectorAll(".pitch-words .pitch-beat-lane")).toHaveLength(3);
+  fireEvent.input(screen.getByRole("slider", { name: "Melody zoom" }), { target: { value: "200" } });
+  expect(beats().map(line => line.getAttribute("x1"))).toEqual(["250", "360", "520"]);
+  const audio = document.querySelector<HTMLAudioElement>("audio:not([hidden])")!;
+  audio.currentTime = 12.5;
+  fireEvent.timeUpdate(audio);
+  expect(beats()[0]).toHaveAttribute("x1", "250");
+  const vocals = chooseBackground("Just vocals");
+  expect(vocals.currentTime).toBe(10);
+  expect(beats()[1]).toHaveAttribute("x1", "360");
+  fireEvent.click(screen.getByRole("checkbox", { name: "Show beat grid" }));
+  expect(beats()).toHaveLength(0);
+  expect(document.querySelectorAll(".pitch-beat-lane")).toHaveLength(0);
+});
+
+it("keeps a real beat grid visible even when the selected vocal has no notes", () => {
+  const source = job();
+  source.pitch = { ...pitch, tracks: [{ label: "vocals", notes: [] }],
+    beat_grid: { model: "fixture", beats: [{ time_s: 1, is_downbeat: true, confidence: null }] } };
+  render(() => <PitchView job={source} />);
+  expect(screen.getByText("No confident voiced notes detected in this stem.")).toBeVisible();
+  expect(document.querySelectorAll(".pitch-beat-strong")).toHaveLength(1);
+});
+
+it("enables the metronome beside the microphone and gates it on the active output clock", () => {
+  const source = job();
+  source.pitch = { ...pitch, beat_grid: { model: "fixture", beats: [{ time_s: 4, is_downbeat: true, confidence: null }] } };
+  const context = { state: "running", currentTime: 0, resume: vi.fn().mockResolvedValue(undefined), close: vi.fn().mockResolvedValue(undefined) };
+  vi.stubGlobal("AudioContext", class { constructor() { return context; } });
+  const tick = vi.spyOn(BeatMetronome.prototype, "tick").mockImplementation(() => {});
+  const cancel = vi.spyOn(BeatMetronome.prototype, "cancel");
+  const frame = animationFrames();
+  const player = scrollPlayer(source);
+  player.state.paused = true;
+  const original = chooseBackground("Full song");
+  Object.defineProperty(original, "paused", { configurable: true, value: false });
+  const metronome = screen.getByRole("button", { name: "Metronome" });
+  const mic = screen.getByRole("button", { name: "Start microphone pitch detection" });
+  expect(metronome.compareDocumentPosition(mic) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.click(metronome);
+  expect(metronome).toHaveAttribute("aria-pressed", "true");
+  original.currentTime = 2.5;
+  fireEvent.play(original);
+  frame();
+  expect(tick).not.toHaveBeenCalled();
+  fireEvent.playing(original);
+  frame();
+  expect(tick).toHaveBeenLastCalledWith(2, 0.8, undefined);
+  fireEvent.waiting(original);
+  frame();
+  expect(tick).toHaveBeenCalledTimes(1);
+  expect(cancel).toHaveBeenCalled();
+  fireEvent.playing(original);
+  fireEvent.seeking(original);
+  frame();
+  expect(tick).toHaveBeenCalledTimes(1);
+  fireEvent.seeked(original);
+  frame();
+  expect(tick).toHaveBeenCalledTimes(2);
+  fireEvent.click(metronome);
+  expect(context.close).toHaveBeenCalledOnce();
+  expect(metronome).toHaveAttribute("aria-pressed", "false");
+});
+
+it("explains why the metronome is disabled without a detected beat grid", () => {
+  render(() => <PitchView job={job()} />);
+  expect(screen.getByRole("button", { name: "Metronome" })).toBeDisabled();
+  expect(screen.getByText(/Analyze beats to enable the metronome/)).toBeVisible();
 });
 
 it("keeps a paused manual vertical browse through source and track updates until explicit resume", () => {
@@ -1297,7 +1397,7 @@ it("keeps all vocal tracks' piano range while highlighting only the selected tra
   expect(screen.getByRole("button", { name: "Piano C#4" })).toHaveAttribute("aria-pressed", "false");
 });
 
-it.each([["instruments", /Instruments/], ["drums", /Drums only/], ["drums-vocals", /Drums \+ Vocals/]])(
+it.each([["instruments", /Instruments/], ["drums", /Drums only/], ["drums-vocals", /Drums \+ Vocals/], ["drums-bass-vocals", /Drums \+ Bass \+ Vocals/]])(
   "plays generated %s on the output clock without changing the analyzed voice", (label, name) => {
     const source = job();
     source.manifest!.push({ label: label as string, filename: `${label}.mp3`, download_name: `${label}.mp3`, duration_s: 70, size_bytes: 100 });
@@ -1318,6 +1418,21 @@ it.each([["instruments", /Instruments/], ["drums", /Drums only/], ["drums-vocals
     expect(original.paused).toBe(true);
   },
 );
+
+it("offers a synchronized three-stem mix for same-generation legacy outputs only", () => {
+  const source = job();
+  const manifest = (label: string) => ({ label, filename: `${label}.mp3`, download_name: `${label}.mp3`, duration_s: 70, size_bytes: 1 });
+  const refs: SongOutputRef[] = ["drums", "bass", "vocals"].map(label => ({
+    identity: label, label, display_name: label, work_id: 22, revision: "r1", manifest: manifest(label),
+  }));
+  const rendered = render(() => <KaraokePitchView job={source} outputs={refs} originalWorkId={99} />);
+  const mix = chooseBackground("Drums + Bass + Vocals");
+  expect(mix.getAttribute("src")).toContain("/jobs/22/results/drums-bass-vocals?revision=r1");
+  rendered.unmount();
+  refs[1] = { ...refs[1], work_id: 23 };
+  render(() => <KaraokePitchView job={source} outputs={refs} originalWorkId={99} />);
+  expect(screen.getByRole("button", { name: "Drums + Bass + Vocals" })).toBeDisabled();
+});
 
 it("overlays bass only for bass backgrounds and uses each output's own revision", () => {
   const source = job();

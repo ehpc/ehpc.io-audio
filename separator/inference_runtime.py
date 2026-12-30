@@ -231,6 +231,11 @@ def run_inference(request: InferenceRequest, tmp: Path, model_cache: Path) -> by
         return predict_pitch(
             source, model_cache, instrument="bass" if request.parameters else "voice"
         )
+    if request.operation == "beat":
+        _require_parameters(request.parameters)
+        from separator.detect_beats import predict_beats
+
+        return predict_beats(source, model_cache)
     if request.operation == "structure":
         _require_parameters(request.parameters)
         from separator.structure import analyze_structure_raw

@@ -173,7 +173,7 @@ def _run_model(request: InferenceRequest, source: Path, temporary: Path) -> Path
         ASR_PYTHON
         if request.operation in {"recognition", "alignment"}
         else PITCH_PYTHON
-        if request.operation == "pitch"
+        if request.operation in {"pitch", "beat"}
         else STRUCTURE_PYTHON
         if request.operation == "structure"
         else sys.executable

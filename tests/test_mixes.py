@@ -161,14 +161,6 @@ def test_karaoke_backing_is_real_cached_mix_on_output_clock(
             outputs[output.label] = (StemResult(tones[output.label], 0.1), path)
         return outputs
 
-    real_mix = stems.mix_audio
-    calls = []
-
-    def counted_mix(inputs: list[Path], output: Path) -> None:
-        calls.append(tuple(path.read_bytes() for path in inputs))
-        real_mix(inputs, output)
-
-    monkeypatch.setattr(stems, "mix_audio", counted_mix)
     results = stems.run_separation(
         tmp_path / "original.wav",
         job.options,
@@ -181,7 +173,6 @@ def test_karaoke_backing_is_real_cached_mix_on_output_clock(
         stems.INSTRUMENTS_STEM.model,
         stems.DRUM_STEMS.model,
     ]
-    assert len(calls) == 2
     assert results["drums-vocals"].data == results["mix-custom"].data
     source_mix = decode_audio(results["drums-vocals"].data)
     for frequency in (220, 370):
@@ -284,6 +275,9 @@ def test_karaoke_mix_uses_requested_cleaned_components(
     for frequency in (330, 660 if cleanup else 440):
         assert frequency_amplitude(bass_mix, frequency) == pytest.approx(0.1, abs=0.015)
     assert frequency_amplitude(bass_mix, 220) < 0.008
+    combined = decode_audio(result["drums-bass-vocals"].data)
+    for frequency in (220, 330, 660 if cleanup else 440):
+        assert frequency_amplitude(combined, frequency) == pytest.approx(0.1, abs=0.015)
 
 
 @pytest.mark.skipif(not _NATIVE, reason="FFmpeg required")

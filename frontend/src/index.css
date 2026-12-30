@@ -418,6 +418,10 @@ html:has(.job-dock), html:has(.outputs-navigation:not([hidden])), html:has(.outp
 .pitch-black-key { background: hsl(var(--muted)); color: hsl(var(--muted-foreground)); }
 .pitch-svg { position: absolute; top: 0; overflow: visible; }
 .pitch-grid { stroke: hsl(var(--border)); stroke-width: 1; }
+.pitch-beat { stroke: hsl(var(--primary)); stroke-opacity: .24; stroke-width: 1; }
+.pitch-beat-strong { stroke-opacity: .65; stroke-width: 2; }
+.pitch-beat-lane { position: absolute; top: 0; bottom: 0; width: 1px; background: hsl(var(--primary) / .24); pointer-events: none; }
+.pitch-beat-lane-strong { width: 2px; background: hsl(var(--primary) / .65); }
 .pitch-note { cursor: pointer; }
 .pitch-note rect { fill: hsl(var(--primary)); fill-opacity: .66; stroke: hsl(var(--primary)); }
 .pitch-note-unverified rect { stroke-dasharray: 4 3; }
@@ -461,6 +465,7 @@ html:has(.job-dock), html:has(.outputs-navigation:not([hidden])), html:has(.outp
 .timeline-karaoke { display: grid; grid-template-rows: calc(50% - 3.5px) calc(50% + 3.5px); width: 100%; height: calc(3em + 27px); max-width: 100%; min-width: 0; box-sizing: border-box; margin-inline: auto; padding: 10px; overflow: hidden; font-size: calc(var(--karaoke-base-size, clamp(1rem, 2.5vw, 1.25rem)) * var(--karaoke-scale, 1)); border-radius: 6px; background: hsl(var(--muted)); }
 .timeline-karaoke-with-pitches { height: calc(4.89em + 27px); }
 .timeline-karaoke-translated { grid-template-rows: repeat(2, minmax(min-content, 1fr)); height: auto; }
+.timeline-karaoke-fallback { grid-template-rows: repeat(2, minmax(min-content, 1fr)); height: auto; }
 .timeline-karaoke-empty { display: block; overflow: auto; }
 .timeline-karaoke-empty .timeline-karaoke-hint { overflow: visible; }
 .timeline-karaoke:focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: 2px; }
@@ -495,6 +500,9 @@ html:has(.job-dock), html:has(.outputs-navigation:not([hidden])), html:has(.outp
 .karaoke-fullscreen-reader .timeline-karaoke-pitches { white-space: nowrap; }
 .karaoke-fullscreen-reader .timeline-karaoke-line-pitches { white-space: nowrap; overflow-wrap: normal; }
 .karaoke-fullscreen-reader .timeline-karaoke-lyric { max-width: none; }
+.karaoke-fullscreen-reader .timeline-karaoke-fallback-line { white-space: pre-line; overflow-wrap: anywhere; }
+.karaoke-fullscreen-reader .timeline-karaoke-fallback-line .timeline-karaoke-cell { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.karaoke-fullscreen-reader .timeline-karaoke-fallback-line .timeline-karaoke-lyric { max-width: 100%; }
 .karaoke-fullscreen-player { flex: none; display: grid; gap: 8px; }
 .karaoke-fullscreen-player .pitch-skip-controls { justify-content: center; flex-wrap: wrap; }
 .karaoke-fullscreen-seek { display: flex; align-items: center; gap: 12px; font-variant-numeric: tabular-nums; }

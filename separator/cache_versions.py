@@ -100,6 +100,19 @@ ASR_PACKAGES = ("qwen-asr", "torch", "transformers", "librosa", "numpy", "soundf
 ALIGNMENT_PACKAGES = ("torch", "torchaudio", "uroman")
 STRUCTURE_PACKAGES = ("torch", "torchaudio", "transformers", "muq", "librosa", "numpy")
 PITCH_PACKAGES = ("torch", "muscriptor", "numpy", "einops", "safetensors", "soundfile")
+BEAT = "beat-this-final0-minimal-v1"
+BEAT_SOURCE_REVISION = "b95c8ab0c58c2d9fcfd40508ae8dffbc05ac4f5c"
+BEAT_SHA256 = "8c328b45f59d8dd3dff219253ff6a8d6482be57d0133a29140e2febbf8eb8331"
+BEAT_ASSET = f"beat-this/{BEAT_SHA256}/final0.ckpt"
+BEAT_PACKAGES = (
+    "beat-this",
+    "torch",
+    "torchaudio",
+    "numpy",
+    "einops",
+    "rotary-embedding-torch",
+    "soxr",
+)
 
 # Independent discovery producer; never invalidates audio/ASR artifacts.
 SONG_SEARCH = "openrouter-chat-json-temp0-tokens256-no-reasoning-song-versions-plays-v4"

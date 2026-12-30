@@ -528,7 +528,7 @@ not provide access to this private progress.
 
 | Selection | Output label or file |
 |---|---|
-| Karaoke with pitches | Musical-note karaoke timeline, measured dominant-vocal pitch curve and pitch JSON (output clock), timestamped lyrics with pitched TXT/ODT downloads, and included `vocals`, `instruments`, `drums`, `bass`, `other-instruments`, `drums-vocals`, and `bass-vocals` downloads |
+| Karaoke with pitches | Musical-note karaoke timeline, detected beat/downbeat grid and optional metronome, measured dominant-vocal pitch curve and pitch JSON (output clock), timestamped lyrics with pitched TXT/ODT downloads, and included `vocals`, `instruments`, `drums`, `bass`, `other-instruments`, `drums-vocals`, `bass-vocals`, and `drums-bass-vocals` downloads |
 | Extract vocals | `vocals` |
 | Extract lyrics | Timestamped TXT and lyrics/provenance JSON (original audio clock) |
 | Lyrics with pitches | Aligned pitch-over-word TXT/ODT per vocal stem, shown when the job is open (output audio clock) |
@@ -609,9 +609,9 @@ Arrow keys, Home and End navigate the tab bar.
 **Karaoke with pitches** is the first output option, marked with a decorative
 microphone. Selecting it includes and locks **Extract vocals**, **Extract
 lyrics**, **Extract instruments**, and **Split drums, bass & other instruments**.
-Every newly processed karaoke job offers seven backing choices:
-Full song, Just vocals, Instruments, Drums only, Drums + Vocals, Bass, and
-Bass + Vocals. Drum separation produces bass and other-instruments downloads.
+Every newly processed karaoke job offers eight backing choices:
+Full song, Just vocals, Instruments, Drums only, Drums + Vocals, Bass,
+Bass + Vocals, and Drums + Bass + Vocals. Drum separation also produces other-instruments downloads.
 The unchanged original is retained; existing pitch/tempo rules determine
 whether an additional transformed full-song download is generated.
 Hover an included option or focus/tap its **Why?** button for an immediate
@@ -620,13 +620,21 @@ previous manual choice, including a drums-only selection without a public
 instrumental download. The preview and submitted request use the same included
 outputs. No user-configured one-part mix is inserted; existing custom mixes,
 vocal splits, cleanup, and standalone pitched-lyrics choices remain independent.
-Karaoke also exports **Drums + Vocals** and **Bass + Vocals**, mixed from the
-selected cleaned source stems before pitch and tempo adjustments. Existing jobs
-offer only generated audio; use **Add outputs** to generate missing mixes,
-bass analysis and detailed vocal contours without clearing compatible caches.
+Karaoke also exports **Drums + Vocals**, **Bass + Vocals**, and
+**Drums + Bass + Vocals**, mixed from the selected cleaned source stems before
+pitch and tempo adjustments. Older jobs can play the three-stem mix when
+compatible drums, bass and vocals were saved together. Otherwise use **Add outputs**
+to generate missing mixes, bass analysis and detailed vocal contours without
+clearing compatible caches.
 On a cold cache, the instrumental and drum/bass/other separation models add
 processing work. Compatible already-computed stages are reused from cache;
 this is not a promise that the additional outputs are cost-free.
+
+**Show beat grid** toggles detected beats, with downbeats emphasized.
+Older analyses offer **Analyze beats**, reusing available source and stem caches.
+The **Metronome** icon before the microphone enables accented clicks at those
+same beat positions. Pauses, seeks, loops and tempo adjustments keep clicks
+on the playback clock.
 
 **Lyrics with pitches** remains a separate text-output mode: it does not select
 karaoke or expose its internal vocal/lyric-analysis prerequisites as downloads.
@@ -983,6 +991,10 @@ A `~` marks an estimated word-to-pitch association; notes supported only by
 line bounds appear above the whole line instead of individual words. Lyrics and
 pitch labels wrap within the reader; no syllable timings are invented. Pitch-only or ASR-gap words can appear as short
 individual cues.
+
+Long ASR passages split into readable cues only at measured word boundaries;
+verified provider lines stay intact. Without measured word anchors, raw passages
+wrap instead of acquiring invented word timings, including in fullscreen.
 
 For an exact-metadata LRCLIB match with validated, ordered line cues, the reader
 and lyric exports use the provider-synced line onsets; these are estimates, not
@@ -2037,6 +2049,39 @@ recordings are included or fetched.
    The GPU pool has no provider secret or workload network access. Model weights
    remain on the existing read-only Modal volume, including verified in-root HF
    symlinks and the pinned MuScriptor Large assets.
+   Beat analysis uses the MIT-licensed CPJKU Beat This! `final0` checkpoint.
+   To prepare a new producer without changing the active image or overwriting
+   existing weights, use an isolated admin app and a new test pool:
+   The inspection uses an isolated L40S: a CPU container does not expose the
+   same decoder shared libraries and cannot attest the retained GPU producers.
+
+   ```sh
+   export MODAL_ENVIRONMENT=ehpc-audio
+   uv run python -c 'import modal; modal.App.lookup("isolated-admin", environment_name="ehpc-audio", create_if_missing=True)'
+   # Build prints the new immutable image ID. Set BEAT_IMAGE_ID to that ID.
+   uv run python -m separator.build_image --app isolated-admin --environment ehpc-audio
+   export BEAT_IMAGE_ID=im-REPLACE_WITH_PRINTED_ID
+   curl -fL https://cloud.cp.jku.at/public.php/dav/files/7ik4RrBKTS273gp/final0.ckpt -o /tmp/beat-final0.ckpt
+   echo '8c328b45f59d8dd3dff219253ff6a8d6482be57d0133a29140e2febbf8eb8331  /tmp/beat-final0.ckpt' | sha256sum -c -
+   uv run modal volume put --env ehpc-audio audio-separator-models /tmp/beat-final0.ckpt \
+     beat-this/8c328b45f59d8dd3dff219253ff6a8d6482be57d0133a29140e2febbf8eb8331/final0.ckpt
+   uv run modal run --env ehpc-audio separator/prepare_beat_producer.py \
+     --output /tmp/beat-manifest.json --receipt /tmp/beat-receipt.json
+   export PRODUCER_MANIFEST=/tmp/beat-manifest.json
+   uv run python -m separator.prepare_models --manifest "$PRODUCER_MANIFEST" \
+     --volume audio-separator-models --environment ehpc-audio \
+     --prepared-models-root "$PREPARED_MODELS_ROOT" --receipt /tmp/beat-receipt.json
+   export MODAL_APP_NAME=audio-beat-isolated-test MODAL_TEST_GPU=L40S
+   make deploy-modal
+   # Defaults to 12 seconds of the committed public-domain fixture.
+   # Optionally export BEAT_SMOKE_AUDIO pointing to authorized local audio.
+   uv run pytest -o addopts='' -m smoke tests/test_beats_smoke.py
+   ```
+
+   Inspect the generated manifest and receipt before release. Deploy and import
+   those same files into the web pod's persistent preparation root during the
+   coordinated cutover. The beat activation scores are model quality signals,
+   not calibrated probabilities; detected downbeats do not assume a fixed meter.
    A separate private read/write Volume carries staged requests and completed
    results. Its name is derived by
    `separator.inference_transport.transport_volume_name(app, environment)`:
