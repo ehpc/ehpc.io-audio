@@ -90,33 +90,40 @@ test('real full-song pitched lyrics preserve detected per-stem notes, output clo
     expect(download.suggestedFilename()).toBe(`auld-lang-syne-full - ${track.label} - lyrics-with-pitches - pitch+1.25st - tempo125pct.txt`);
     expect(await readFile((await download.path())!)).toEqual(Buffer.from(track.text, 'utf8'));
     const lines = track.text.split('\n');
-    for (const segment of job!.transcript!.segments) {
-      const seconds = Math.floor(segment.start_s / 1.25);
-      const timestamp = `[${Math.floor(seconds / 60).toString().padStart(2, '0')}:${(seconds % 60).toString().padStart(2, '0')}]`;
-      const lyricIndex = lines.findIndex(line => line.startsWith(`${timestamp} `));
-      expect(lyricIndex, `lyric onset ${timestamp}`).toBeGreaterThanOrEqual(1);
-      const expected = segment.text.split(/\s+/);
+    const cues = job!.transcript!.presentation_lines;
+    const cueRows = new Map<number, number>();
+    let nextCueRow = 0;
+    expect(cues.length).toBeGreaterThan(0);
+    for (const [cueIndex, cue] of cues.entries()) {
+      const seconds = cue.onset_s === null ? null : Math.floor(cue.onset_s / 1.25);
+      const timestamp = seconds === null ? '[??:??]' : `[${Math.floor(seconds / 60).toString().padStart(2, '0')}:${(seconds % 60).toString().padStart(2, '0')}]`;
+      const lyricIndex = lines.findIndex((line, row) => row >= nextCueRow && line.startsWith(`${timestamp} `));
+      expect(lyricIndex, `lyric cue ${cueIndex} at ${timestamp}`).toBeGreaterThanOrEqual(1);
+      cueRows.set(cueIndex, lyricIndex);
+      const expected = cue.text.trim().split(/\s+/);
       const actual: string[] = [];
-      for (let row = lyricIndex; actual.length < expected.length && row < lines.length; row += 3) {
+      let row = lyricIndex;
+      for (; actual.length < expected.length && row < lines.length; row += 3) {
         actual.push(...lines[row].slice(timestamp.length + 1).trim().split(/\s+/));
       }
       expect(actual).toEqual(expected);
+      nextCueRow = row;
     }
     for (const [wordIndex, word] of analysis.words.entries()) {
       const detectedNotes = analysis.tracks[index].notes.filter(note => note.word_indices.includes(wordIndex));
       if (detectedNotes.length < 2) continue;
-      const segmentIndex = job!.transcript!.segments.findIndex(segment =>
-        segment.start_s <= word.start_s * 1.25 && segment.end_s >= word.end_s * 1.25
-        && segment.text.split(/\s+/).filter(cell => cell.toLowerCase() === word.text.toLowerCase()).length === 1);
-      if (segmentIndex < 0) continue;
-      const segment = job!.transcript!.segments[segmentIndex];
-      const cells = segment.text.split(/\s+/);
+      const cueIndex = cues.findIndex(cue => cue.words.some(item => item.word_index === wordIndex));
+      if (cueIndex < 0) continue;
+      const cue = cues[cueIndex];
+      const cells = cue.text.trim().split(/\s+/);
+      if (cells.filter(cell => cell.toLowerCase() === word.text.toLowerCase()).length !== 1) continue;
       const cellIndex = cells.findIndex(cell => cell.toLowerCase() === word.text.toLowerCase());
       // This known English fixture's selected word must be one complete token.
       const tokenize = (cell: string) => [...cell.normalize('NFKC').matchAll(/[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu)];
       if (tokenize(cells[cellIndex]).length !== 1) continue;
-      const tokenIndex = cells.slice(0, cellIndex).reduce((count, cell) => count + tokenize(cell).length, 0);
-      const association = job!.lyric_pitch_lines?.find(line => line.source_kind === 'segment' && line.source_index === segmentIndex);
+      const tokenIndex = cue.words.find(item => item.word_index === wordIndex)!.token_index;
+      const association = job!.lyric_pitch_lines?.find(line => line.source_kind === cue.source_kind
+        && line.source_index === cue.source_index && (line.cue_index ?? 0) === (cue.cue_index ?? 0));
       const associatedWord = association?.words.find(item => item.token_index === tokenIndex && item.origin === 'measured');
       if (!associatedWord || Math.abs(associatedWord.start_s - word.start_s) > 1e-6
         || Math.abs(associatedWord.end_s - word.end_s) > 1e-6) continue;
@@ -127,9 +134,9 @@ test('real full-song pitched lyrics preserve detected per-stem notes, output clo
       expect(noteIndices).toEqual(expectedIndices);
       const noteNames = expectedIndices.map(noteIndex => analysis.tracks[index].notes[noteIndex].note);
       const sequence = noteNames.filter((name, position) => position === 0 || name !== noteNames[position - 1]).join(' ');
-      const seconds = Math.floor(segment.start_s / 1.25);
-      const timestamp = `[${Math.floor(seconds / 60).toString().padStart(2, '0')}:${(seconds % 60).toString().padStart(2, '0')}]`;
-      let lyricRow = lines.findIndex(line => line.startsWith(`${timestamp} `));
+      const seconds = cue.onset_s === null ? null : Math.floor(cue.onset_s / 1.25);
+      const timestamp = seconds === null ? '[??:??]' : `[${Math.floor(seconds / 60).toString().padStart(2, '0')}:${(seconds % 60).toString().padStart(2, '0')}]`;
+      let lyricRow = cueRows.get(cueIndex)!;
       expect(lyricRow).toBeGreaterThanOrEqual(1);
       let offset = cellIndex;
       let rowCells = [...lines[lyricRow].slice(timestamp.length + 1).matchAll(/\S+/g)];
