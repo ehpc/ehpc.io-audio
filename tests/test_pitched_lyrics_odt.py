@@ -16,6 +16,8 @@ from separator.lyrics import (
     Transcript,
     TranscriptSegment,
     TranscriptWord,
+    format_timestamp,
+    ordered_lyric_lines,
 )
 from separator.lyrics_reference import ReferenceLine, ReferenceReview
 from separator.pitch import (
@@ -238,14 +240,20 @@ def test_long_rows_wrap_only_between_cells_and_keep_timestamp_columns() -> None:
     assert pairs[0].text.startswith("[100:00] pair000")
     assert pairs[0].pitch is not None
     assert pairs[0].pitch.startswith(" " * display_width("[100:00] ") + "C4 D4")
-    for index, block in enumerate(pairs):
+    cue_prefixes = [
+        f"[{format_timestamp(line.onset_s)}] "
+        for line in ordered_lyric_lines(transcript)
+        if line.onset_s is not None
+    ]
+    assert [block.text[:9] for block in pairs if not block.continuation] == cue_prefixes
+    for block in pairs:
         assert block.pitch is not None
         assert all(
             display_width(row) <= LINE_COLUMNS for row in (block.text, block.pitch)
         )
-        if index > 0:
+        if block.continuation:
             assert block.text.startswith(" " * 9)
-            assert block.pitch.startswith(" " * 9)
+        assert block.pitch.startswith(" " * 9)
         # No word/multiple-note cell can spill alone into a separate paragraph.
         assert "C4 D4" not in block.pitch or "pair000" in block.text
     assert (

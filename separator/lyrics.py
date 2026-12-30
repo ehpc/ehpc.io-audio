@@ -331,6 +331,7 @@ class LyricDisplayLine:
         Literal["canonical", "asr-extra", "asr-word", "segment", "untimed"] | None
     ) = None
     source_index: int | None = None
+    cue_index: int = 0
 
 
 @dataclass(frozen=True)
@@ -349,6 +350,7 @@ class LyricLineProjection:
     end_s: float | None
     onset_source: Literal["provider-synced", "acoustic", "unknown"]
     words: list[LyricLineWord]
+    cue_index: int = 0
 
 
 def _split_asr_line(
@@ -452,6 +454,7 @@ def _split_asr_line(
                     LyricLineWord(indices[index], index - first)
                     for index in range(first, end)
                 ],
+                cue_index=len(result),
             )
         )
         first, text_start = end, cuts[end]
@@ -471,6 +474,7 @@ def _split_asr_line(
                 LyricLineWord(indices[index], index - first)
                 for index in range(first, len(matches))
             ],
+            cue_index=len(result),
         )
     )
     return result
@@ -694,6 +698,7 @@ def transcript_text(
             segment.end_s,
             source_kind=source.source_kind if source is not None else None,
             source_index=source.source_index if source is not None else None,
+            cue_index=source.cue_index if source is not None else 0,
         )
 
     if not sections:

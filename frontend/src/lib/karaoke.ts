@@ -1,4 +1,4 @@
-import type { AlignedWordDTO, JobDTO, LyricPitchLineDTO } from "~/api";
+import type { AlignedWordDTO, JobDTO, LyricLineProjectionDTO, LyricPitchLineDTO } from "~/api";
 
 export interface KaraokeTiming {
   start_s: number;
@@ -33,6 +33,21 @@ export interface KaraokeLine {
 export interface KaraokeWordState {
   state: "untimed" | "pending" | "active" | "complete";
   progress: number;
+}
+
+type LyricCueIdentity = Pick<LyricLineProjectionDTO, "source_kind" | "source_index" | "cue_index" | "canonical_line_index">;
+
+function lyricCueKey(line: LyricCueIdentity): string {
+  return JSON.stringify([line.source_kind, line.source_index, line.cue_index ?? 0, line.canonical_line_index]);
+}
+
+/** Match associations by cue identity rather than relying on their array positions. */
+export function lyricPitchAssociations(lines: LyricPitchLineDTO[] | null | undefined): Map<string, LyricPitchLineDTO> {
+  return new Map((lines ?? []).map(line => [lyricCueKey(line), line]));
+}
+
+export function lyricPitchAssociation(associations: Map<string, LyricPitchLineDTO>, line: LyricCueIdentity): LyricPitchLineDTO | undefined {
+  return associations.get(lyricCueKey(line));
 }
 
 // Same lexical boundaries as lyrics_reference.tokens; punctuation stays separate.
@@ -104,7 +119,8 @@ export function karaokeLines(job: Pick<JobDTO, "transcript" | "pitch" | "options
   const rate = (job.pitch?.tempo_percent ?? job.options.tempo_percent) / 100;
   if (!Number.isFinite(rate) || rate <= 0) return [];
   if (transcript) {
-    const lines: KaraokeLine[] = transcript.presentation_lines.map((line, lineIndex) => {
+    const associations = lyricPitchAssociations(job.lyric_pitch_lines);
+    const lines: KaraokeLine[] = transcript.presentation_lines.map(line => {
       const timings = new Map<number, KaraokeTiming>();
       for (const position of line.words) {
         const word = transcript.words?.[position.word_index];
@@ -122,9 +138,7 @@ export function karaokeLines(job: Pick<JobDTO, "transcript" | "pitch" | "options
       }
       result.onsetSource = line.onset_source;
       result.sourceKind = line.source_kind;
-      const association = job.lyric_pitch_lines?.[lineIndex];
-      if (association && association.source_kind === line.source_kind && association.source_index === line.source_index
-        && association.canonical_line_index === line.canonical_line_index) result.pitchAssociation = association;
+      result.pitchAssociation = lyricPitchAssociation(associations, line);
       result.projected = true;
       return result;
     });

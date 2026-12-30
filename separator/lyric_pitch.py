@@ -36,6 +36,7 @@ class LyricPitchLine:
     bounds_source: Literal["provider-synced", "acoustic", "unknown"]
     words: list[LyricPitchWord]
     tracks: list[LyricPitchTrack]
+    cue_index: int = 0
 
 
 @dataclass(frozen=True)
@@ -295,6 +296,7 @@ def lyric_pitch_lines(
                 source,
                 words,
                 line_tracks,
+                cue_index=line.cue_index,
             )
         )
     return result

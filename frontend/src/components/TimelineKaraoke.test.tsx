@@ -133,6 +133,37 @@ it("keeps line-only pitch associations on their own repeated occurrence", () => 
   expect(within(screen.getByRole("group", { name: "Current lyrics" })).getByRole("group", { name: "Estimated pitches for this line: G4" })).toBeVisible();
 });
 
+it("keeps split sibling cues and their pitches distinct through current and next transitions", () => {
+  const source = job();
+  source.transcript!.presentation_lines = [
+    { text: "First", source_kind: "asr-extra", source_index: 7, canonical_line_index: null,
+      onset_s: 5, end_s: 6.25, onset_source: "acoustic", words: [{ word_index: 0, token_index: 0 }] },
+    { text: "Second", source_kind: "asr-extra", source_index: 7, cue_index: 1, canonical_line_index: null,
+      onset_s: 6.25, end_s: 7.5, onset_source: "acoustic", words: [{ word_index: 1, token_index: 0 }] },
+  ];
+  source.lyric_pitch_lines = [1, 0].map(index => ({
+    source_kind: "asr-extra" as const, source_index: 7, cue_index: index, canonical_line_index: null,
+    start_s: 4 + index, end_s: 5 + index, bounds_source: "acoustic" as const,
+    words: [{ token_index: 0, start_s: 4 + index, end_s: 5 + index, origin: "measured" as const,
+      tracks: [{ track_index: 0, note_indices: [index] }] }],
+    tracks: [],
+  }));
+  const note = (name: string) => ({ start_s: 4, end_s: 5, midi: 60, frequency_hz: 261.6,
+    confidence: 0.9, note: name, cents: 0, word_indices: [] });
+  const [position, setPosition] = createSignal(4.5);
+  render(() => <TimelineKaraoke job={source} position={position()} notes={[note("C4"), note("E4")]} />);
+  fireEvent.click(screen.getByRole("button", { name: "Pitches" }));
+  let current = screen.getByRole("group", { name: "Current lyrics" });
+  expect(current).toHaveTextContent("First");
+  expect(within(current).getByRole("group", { name: "Pitches for First: C4" })).toBeVisible();
+  expect(screen.getByRole("group", { name: "Next lyrics" })).toHaveTextContent("Second");
+  setPosition(5.5);
+  current = screen.getByRole("group", { name: "Current lyrics" });
+  expect(current).toHaveTextContent("Second");
+  expect(within(current).getByRole("group", { name: "Pitches for Second: E4" })).toBeVisible();
+  expect(within(current).queryByRole("group", { name: /C4/ })).toBeNull();
+});
+
 it("does not attach pitches to a transcript line when derived associations are unavailable", () => {
   const source = job();
   source.pitch!.words = [word("go", 4, 5)];
@@ -365,10 +396,10 @@ describe("TimelineKaraoke reactive reader", () => {
     source.transcript!.words = [word("morning", 5, 6.25), word("harbor", 10, 11.25)];
     source.transcript!.presentation_lines = [
       { text: "Quiet morning", source_kind: "segment", source_index: 0, canonical_line_index: null, onset_s: 5, end_s: 8.75, onset_source: "acoustic", words: [{ word_index: 0, token_index: 1 }] },
-      { text: "Harbor lights", source_kind: "segment", source_index: 0, canonical_line_index: null, onset_s: 10, end_s: 13.75, onset_source: "acoustic", words: [{ word_index: 1, token_index: 0 }] },
+      { text: "Harbor lights", source_kind: "segment", source_index: 0, cue_index: 1, canonical_line_index: null, onset_s: 10, end_s: 13.75, onset_source: "acoustic", words: [{ word_index: 1, token_index: 0 }] },
     ];
     source.lyric_pitch_lines = source.transcript!.presentation_lines.map((line, index) => ({
-      source_kind: line.source_kind, source_index: line.source_index, canonical_line_index: null,
+      source_kind: line.source_kind, source_index: line.source_index, cue_index: line.cue_index, canonical_line_index: null,
       start_s: 4 + index * 4, end_s: 7 + index * 4, bounds_source: "acoustic",
       words: [{ token_index: index === 0 ? 1 : 0, start_s: 4 + index * 4, end_s: 5 + index * 4, origin: "measured", tracks: [{ track_index: 0, note_indices: [index] }] }], tracks: [],
     }));
@@ -392,7 +423,7 @@ describe("TimelineKaraoke reactive reader", () => {
     const source = job();
     source.transcript!.presentation_lines = [
       { text: "First phrase", source_kind: "asr-extra", source_index: 4, canonical_line_index: null, onset_s: 5, end_s: 8.75, onset_source: "acoustic", words: [] },
-      { text: "Second phrase", source_kind: "asr-extra", source_index: 4, canonical_line_index: null, onset_s: 8.75, end_s: 12.5, onset_source: "acoustic", words: [] },
+      { text: "Second phrase", source_kind: "asr-extra", source_index: 4, cue_index: 1, canonical_line_index: null, onset_s: 8.75, end_s: 12.5, onset_source: "acoustic", words: [] },
       { text: "Separate adlib", source_kind: "asr-extra", source_index: 5, canonical_line_index: null, onset_s: 13, end_s: 15, onset_source: "acoustic", words: [] },
       { text: "Canonical return", source_kind: "canonical", source_index: 0, canonical_line_index: 0, onset_s: 20, end_s: null, onset_source: "acoustic", words: [] },
     ];

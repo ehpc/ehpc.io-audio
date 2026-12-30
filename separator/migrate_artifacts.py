@@ -10,7 +10,8 @@ An OPTIONAL --verified-gpu-receipt / --producer-manifest pair authorizes publish
 legacy-producer-manifest.json only after successful imports. The trusted operator
 receipt must contain producer_manifest_sha256 (SHA-256 of the exact manifest file)
 and operations: [{operation, producer_digest, call_id, status: "succeeded", model?}].
-All five operation families must be represented; separation specifies its model.
+All original operation families and any additional families declared by the
+manifest must be represented; separation specifies its model.
 This tool validates supplied evidence, not its external authenticity. It never
 creates a GPU receipt, infers old provenance from CPU checks, invents decoded PCM
 metadata, downloads models, invokes inference, or deploys Modal functions.
@@ -32,6 +33,11 @@ import modal
 from separator.artifact_cache import locked
 from separator.inference import OPERATIONS
 from separator.producer_manifest import ProducerManifest
+
+# Historical five-family manifests remain valid; new declared stages need evidence.
+_LEGACY_OPERATION_FAMILIES = frozenset(
+    {"separation", "recognition", "alignment", "pitch", "structure"}
+)
 
 _BIN_DIRECTORIES = frozenset(
     {
@@ -226,8 +232,9 @@ def _verified_manifest(
             )
         observed.add(operation)
         calls.add(call_id)
-    if observed != OPERATIONS:
-        raise ValueError("GPU receipt must verify all five operation families")
+    required = _LEGACY_OPERATION_FAMILIES | set(manifest.operation_assets)
+    if observed != required:
+        raise ValueError("GPU receipt must verify all declared operation families")
     return raw
 
 

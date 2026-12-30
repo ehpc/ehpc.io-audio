@@ -273,8 +273,8 @@ def test_file_created_during_stream_is_not_overwritten(source, monkeypatch):
     assert not list(destination.rglob(".pending-migration-*"))
 
 
-@pytest.fixture
-def gpu_evidence(tmp_path):
+@pytest.fixture(params=[False, True], ids=["legacy-five", "with-beats"])
+def gpu_evidence(tmp_path, request):
     definitions = {
         "voice.ckpt": b"actual local separator fixture",
         "recognition/weights": b"actual local ASR fixture",
@@ -282,6 +282,9 @@ def gpu_evidence(tmp_path):
         "pitch/weights": b"actual local pitch fixture",
         "structure/weights": b"actual local structure fixture",
     }
+    if request.param:
+        definitions["beat/weights"] = b"actual local beat fixture"
+    families = tuple(path.partition("/")[0] for path in definitions if "/" in path)
     assets = tuple(
         Asset(path, sha(data), len(data)) for path, data in definitions.items()
     )
@@ -303,6 +306,16 @@ def gpu_evidence(tmp_path):
         )
     }
     versions["STRUCTURE_SHA256"] = sha(definitions["structure/weights"])
+    pitch_packages = {name: "1.2.3" for name in cache_versions.PITCH_PACKAGES}
+    if request.param:
+        versions.update(
+            {
+                name: getattr(cache_versions, name)
+                for name in ("BEAT", "BEAT_SOURCE_REVISION", "BEAT_SHA256")
+            }
+        )
+        versions["BEAT_SHA256"] = sha(definitions["beat/weights"])
+        pitch_packages.update({name: "1.2.3" for name in cache_versions.BEAT_PACKAGES})
     decoder = sha(b"captured fixture decoder")
     manifest = ProducerManifest(
         image_id="im-synthetic-test-producer",
@@ -319,14 +332,13 @@ def gpu_evidence(tmp_path):
         structure=RuntimeManifest(
             {name: "1.2.3" for name in cache_versions.STRUCTURE_PACKAGES},
             decoder,
-            pitch_packages={name: "1.2.3" for name in cache_versions.PITCH_PACKAGES},
+            pitch_packages=pitch_packages,
         ),
         versions=versions,
         models={"voice.ckpt": sha(definitions["voice.ckpt"])},
         assets=assets,
         operation_assets={
-            operation: (f"{operation}/weights",)
-            for operation in ("recognition", "alignment", "pitch", "structure")
+            operation: (f"{operation}/weights",) for operation in families
         },
         model_assets={"voice.ckpt": ("voice.ckpt",)},
     )
@@ -346,9 +358,7 @@ def gpu_evidence(tmp_path):
                 ),
                 **({"model": "voice.ckpt"} if operation == "separation" else {}),
             }
-            for index, operation in enumerate(
-                ("separation", "recognition", "alignment", "pitch", "structure")
-            )
+            for index, operation in enumerate(("separation", *families))
         ],
     }
     receipt_path.write_text(json.dumps(evidence))

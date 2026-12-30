@@ -127,7 +127,10 @@ def pitched_lyrics_document(
     rendered: list[list[PitchedLyricsBlock]] = []
     if associations is None:
         associations = lyric_pitch_lines(transcript, analysis)
-    by_source = {(line.source_kind, line.source_index): line for line in associations}
+    by_source = {
+        (line.source_kind, line.source_index, line.cue_index): line
+        for line in associations
+    }
     track_index = next(
         (i for i, candidate in enumerate(analysis.tracks) if candidate is track), None
     )
@@ -139,7 +142,9 @@ def pitched_lyrics_document(
 
     def render(line: LyricDisplayLine) -> str:
         cells = re.findall(r"\S+", _printable(line.text))
-        association = by_source.get((line.source_kind, line.source_index))
+        association = by_source.get(
+            (line.source_kind, line.source_index, line.cue_index)
+        )
         token_cells = [
             cell_index for cell_index, cell in enumerate(cells) for _ in tokens(cell)
         ]

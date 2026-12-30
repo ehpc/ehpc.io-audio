@@ -136,6 +136,7 @@ export interface LyricLineProjectionDTO {
   text: string;
   source_kind: "canonical" | "asr-extra" | "asr-word" | "segment" | "untimed";
   source_index: number;
+  cue_index?: number;
   canonical_line_index: number | null;
   onset_s: number | null;
   end_s: number | null;
@@ -219,6 +220,7 @@ export interface LyricPitchWordDTO {
 export interface LyricPitchLineDTO {
   source_kind: "canonical" | "asr-extra" | "asr-word" | "segment" | "untimed";
   source_index: number;
+  cue_index?: number;
   canonical_line_index: number | null;
   start_s: number | null;
   end_s: number | null;

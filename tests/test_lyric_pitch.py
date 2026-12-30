@@ -12,6 +12,7 @@ from separator.lyrics import (
     Transcript,
     TranscriptSegment,
     TranscriptWord,
+    ordered_lyric_lines,
     transcript_export_text,
 )
 from separator.lyrics_reference import ReferenceLine, ReferenceReview
@@ -321,7 +322,7 @@ def test_conflicting_anchor_order_does_not_generate_overlapping_estimates() -> N
     assert line.words[1].tracks[0].note_indices == [0]
 
 
-def test_split_asr_cues_keep_pitch_words_and_output_clock():
+def test_split_asr_cues_keep_pitch_words_and_output_clock(client: TestClient) -> None:
     text = (
         "amber lanterns glow across the quiet meadow while silver branches gently sway"
     )
@@ -339,7 +340,7 @@ def test_split_asr_cues_keep_pitch_words_and_output_clock():
             PitchTrack(
                 "lead",
                 [
-                    note(word.start_s, word.end_s, 60, [i])
+                    note(word.start_s, word.end_s, (60, 62, 64)[i % 3], [i])
                     for i, word in enumerate(output_words)
                 ],
             )
@@ -352,6 +353,15 @@ def test_split_asr_cues_keep_pitch_words_and_output_clock():
     assert all(
         line.source_kind == "segment" and line.source_index == 0 for line in lines
     )
+    assert [line.cue_index for line in lines] == list(range(len(lines)))
+    projected = ordered_lyric_lines(transcript)
+    assert [line.cue_index for line in projected] == list(range(len(projected)))
+    assert [word.word_index for line in projected for word in line.words] == list(
+        range(len(words))
+    )
+    unsplit = ordered_lyric_lines(transcript, split_asr=False)
+    assert len(unsplit) == 1 and unsplit[0].cue_index == 0
+    assert unsplit[0].text == text
     assert [
         note_index
         for line in lines
@@ -362,3 +372,30 @@ def test_split_asr_cues_keep_pitch_words_and_output_clock():
         assert [word.token_index for word in line.words] == list(range(len(line.words)))
         assert line.start_s == line.words[0].start_s
         assert line.end_s == line.words[-1].end_s
+
+    blocks = pitched_lyrics_document(transcript, analysis, analysis.tracks[0])
+    assert [
+        pitch for block in blocks if block.pitch for pitch in block.pitch.split()
+    ] == [("C4", "D4", "E4")[i % 3] for i in range(len(words))]
+
+    response = client.post(
+        "/api/jobs",
+        data={"url": "https://example.org/synthetic", "extract_pitched_lyrics": "true"},
+    )
+    job_id = response.json()["work_id"]
+    stored_pitch = pitch_to_json(analysis)
+    db.mark_done(job_id, [], transcript, stored_pitch)
+    payload = client.get(f"/api/jobs/{job_id}").json()
+    assert [
+        line["cue_index"] for line in payload["transcript"]["presentation_lines"]
+    ] == [line.cue_index for line in projected]
+    assert [line["cue_index"] for line in payload["lyric_pitch_lines"]] == [
+        line.cue_index for line in lines
+    ]
+    assert (
+        client.get(f"/api/jobs/{job_id}/pitched-lyrics/lead/download").text
+        == payload["pitched_lyrics"][0]["text"]
+    )
+    job = db.get_job(job_id)
+    assert job is not None
+    assert job.transcript == transcript and job.pitch_json == stored_pitch

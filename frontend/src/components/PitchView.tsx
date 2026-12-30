@@ -9,7 +9,7 @@ import type { MicrophonePitch } from "~/lib/microphonePitch";
 import { sameMediaSession } from "~/lib/mediaSession";
 import { BeatMetronome } from "~/lib/beatMetronome";
 import { DEFAULT_TIMING_VOLUME, TimingAudio, TimingAudioOutput } from "~/lib/timingAudio";
-import { lexicalMatches } from "~/lib/karaoke";
+import { lexicalMatches, lyricPitchAssociation, lyricPitchAssociations } from "~/lib/karaoke";
 import { transposeKey } from "~/lib/music";
 import { LyricDisplayProvider, useLyricDisplay } from "~/lib/lyricDisplay";
 import { FULL_TIMING_LEVEL, TIMING_HINT_LABELS, timingSelection, timingPracticeLines, type TimingHintLevel } from "~/lib/timingPractice";
@@ -62,10 +62,10 @@ function timelineLines(job: JobDTO): TimelineLine[] {
   const rate = (job.pitch?.tempo_percent ?? job.options.tempo_percent) / 100;
   if (!job.transcript || !job.pitch || !Number.isFinite(rate) || rate <= 0) return [];
   const tokens = (text: string) => lexicalMatches(text.normalize("NFC").toLocaleLowerCase()).map(match => match[0]);
-  return job.transcript.presentation_lines.flatMap((line, index) => {
-    const association = job.lyric_pitch_lines?.[index];
-    const matching = association && association.source_kind === line.source_kind
-      && association.source_index === line.source_index && association.canonical_line_index === line.canonical_line_index
+  const associations = lyricPitchAssociations(job.lyric_pitch_lines);
+  return job.transcript.presentation_lines.flatMap(line => {
+    const association = lyricPitchAssociation(associations, line);
+    const matching = association
       && association.start_s !== null && association.end_s !== null
       && Number.isFinite(association.start_s) && Number.isFinite(association.end_s)
       && association.start_s >= 0 && association.end_s > association.start_s;

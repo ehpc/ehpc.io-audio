@@ -29,8 +29,9 @@ Browser → FastAPI / SQLite / single audio worker on the VPS
 
 - **`separator/`** contains the source-clock pipeline and CPU domain logic.
   `modal_app.py` exposes one private `infer` RPC in the `ehpc-audio` environment.
-  Its five operations are one separator pass, Qwen recognition, MMS acoustic
-  alignment, MuScriptor voice-note prediction and full-context SongFormer prediction.
+  Its operations cover one separator pass, Qwen recognition, MMS acoustic alignment,
+  MuScriptor voice-note prediction, full-context SongFormer prediction, and
+  Beat This! beat/downbeat detection.
   Native decoding, model-specific preprocessing and codecs stay with a model
   when needed to preserve its exact producer context; standalone planning,
   reference lookups and final assembly do not occupy the GPU.
@@ -2137,7 +2138,8 @@ recordings are included or fetched.
    bytes, atomically publishes validated files, rejects conflicts and never
    removes old volume data. Publishing a legacy producer alias additionally
    requires `--producer-manifest` and `--verified-gpu-receipt` from successful
-   real calls across the five operation families; CPU asset receipts alone
+   real calls across all original operation families and any additional families
+   declared by the selected manifest; CPU asset receipts alone
    cannot authorize it. Raw Qwen-only caches also need proven decoded-PCM
    metadata for their old alignment keys. Missing provenance is a cutover
    prerequisite to resolve, not permission to silently repeat recognition.
