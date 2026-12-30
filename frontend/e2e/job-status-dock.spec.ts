@@ -912,13 +912,13 @@ assert config.QUEUE_CONCURRENCY == 0 and config.DATA_DIR.resolve() == Path(os.en
 (config.UPLOADS_DIR/str(sys.argv[1])).mkdir(parents=True,exist_ok=True)
 db.mark_failed(int(sys.argv[1]),json.load(sys.stdin))
 `, String(workId)], { cwd: process.env.E2E_REPO_ROOT!, env: { ...process.env, DATA_DIR: process.env.E2E_DATA_DIR! }, input: JSON.stringify(original) });
+      const data = await (await page.request.get(`/api/jobs/${workId}`)).json();
       await page.goto('/');
       if (width < 1000) await page.getByRole('button', { name: 'Library', exact: true }).click();
-      await page.getByRole('region', { name: 'History', exact: true }).getByRole('button', { name: url, exact: true }).click();
+      await page.getByRole('region', { name: 'History', exact: true }).getByRole('button', { name: data.title || url, exact: true }).click();
       const alert = page.getByRole('alert');
       await expect(alert.getByText('Download failed: YouTube requires an authorized session for this video. Upload the audio file instead, or ask the administrator to configure YouTube authentication.', { exact: true })).toBeVisible();
       await expect(alert).not.toContainText('--cookies');
-      const data = await (await page.request.get(`/api/jobs/${workId}`)).json();
       expect(data.status).toBe('failed');
       expect(data.has_original).toBe(false);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
