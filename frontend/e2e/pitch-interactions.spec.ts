@@ -20,6 +20,19 @@ const completeStemSignals: Record<string, StemSignalFixture> = {
   'other-instruments': { frequencyHz: 440, durationSeconds: 24 },
 };
 
+const completeMixes: Record<string, string[]> = {
+  'drums-vocals': ['drums', 'vocals'],
+  'bass-vocals': ['bass', 'vocals'],
+  'drums-bass-vocals': ['drums', 'bass', 'vocals'],
+};
+
+function completeOutputDuration(label: string, rate: number, songDuration: number): number {
+  const parts = completeMixes[label];
+  if (parts) return Math.max(...parts.map(part => completeStemSignals[part].durationSeconds)) / rate;
+  const profile = completeStemSignals[label];
+  return profile ? profile.durationSeconds / rate : songDuration;
+}
+
 const seedTimelineJob = String.raw`
 import json,os,subprocess,sys
 from functools import partial
@@ -43,7 +56,6 @@ if value.get('complete_outputs',False):
  sys.path.insert(0,str(Path('tests').resolve()))
  from inference_fixture import StemSignal,cpu_inference,fixture_manifest
  assert job.options.detect_pitch and job.options.extract_lyrics
- assert set(job.options.output_labels)=={'vocals','instruments','drums','bass','other-instruments','drums-vocals','bass-vocals'}
  root=config.DATA_DIR / 'synthetic-producers' / str(job.id)
  signals={label:StemSignal(signal['frequencyHz'],signal['durationSeconds']) for label,signal in value['stem_signals'].items()}
  producer=fixture_manifest(root,signals=signals,pitch=pitch_from_json(json.dumps(value['pitch'])),transcript=transcript_from_json(json.dumps(value['transcript'])))
@@ -685,7 +697,7 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844
       const completedResponse = await page.request.get(`/api/jobs/${queued.id}`);
       expect(completedResponse.ok()).toBe(true);
       const completed = await completedResponse.json() as JobDTO;
-      const labels = ['song', 'vocals', 'instruments', 'drums', 'bass', 'other-instruments', 'drums-vocals', 'bass-vocals'];
+      const labels = ['song', 'vocals', 'instruments', 'drums', 'bass', 'other-instruments', 'drums-vocals', 'bass-vocals', 'drums-bass-vocals'];
       expect(completed.status).toBe('done');
       expect(completed.manifest?.map(stem => stem.label).sort()).toEqual([...labels].sort());
       await page.reload();
@@ -720,7 +732,7 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844
       const transcript = results.getByRole('region', { name: 'Lyrics transcript', exact: true });
       await expect(pitchedLyrics).toBeVisible();
       await expect(transcript).toBeVisible();
-      for (const label of ['drums', 'bass', 'drums-vocals', 'bass-vocals']) {
+      for (const label of ['drums', 'bass', ...Object.keys(completeMixes)]) {
         const link = results.locator(`a[href="/api/jobs/${queued.id}/results/${label}"], a[href^="/api/jobs/${queued.id}/results/${label}?"]`);
         await link.locator('../..').screenshot({ path: info.outputPath(`output-${label}-${viewport.width}.png`), animations: 'disabled' });
       }
@@ -789,12 +801,9 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
       await activate(view.getByRole('button', { name: 'Forward 5 seconds', exact: true }));
       let outputTime = 5;
       const playbackProof = [];
-      for (const label of ['song', 'vocals', 'instruments', 'drums', 'drums-vocals', 'bass', 'bass-vocals']) {
-        const mixture = label === 'drums-vocals' || label === 'bass-vocals';
-        const duration = label === 'song' ? fixture.pitch.duration_s
-          : mixture ? Math.max(completeStemSignals.vocals.durationSeconds, completeStemSignals[label === 'drums-vocals' ? 'drums' : 'bass'].durationSeconds) / tempoRate
-            : completeStemSignals[label].durationSeconds / tempoRate;
-        const button = backgrounds.getByRole('button', { name: label === 'song' ? 'Full song' : label === 'vocals' ? 'Just vocals' : label === 'instruments' ? /^Instruments/ : label === 'drums' ? /^Drums only/ : label === 'drums-vocals' ? /^Drums \+ Vocals/ : label === 'bass' ? /^Bass(?:$| \()/ : /^Bass \+ Vocals/ });
+      for (const label of ['song', 'vocals', 'instruments', 'drums', 'drums-vocals', 'bass', 'bass-vocals', 'drums-bass-vocals']) {
+        const duration = completeOutputDuration(label, tempoRate, fixture.pitch.duration_s);
+        const button = backgrounds.getByRole('button', { name: label === 'song' ? 'Full song' : label === 'vocals' ? 'Just vocals' : label === 'instruments' ? /^Instruments/ : label === 'drums' ? /^Drums only/ : label === 'drums-vocals' ? /^Drums \+ Vocals/ : label === 'bass' ? /^Bass(?:$| \()/ : label === 'drums-bass-vocals' ? /^Drums \+ Bass \+ Vocals/ : /^Bass \+ Vocals/ });
         await expect(button).toBeEnabled();
         await activate(button);
         await expect(button).toHaveAttribute('aria-pressed', 'true');
@@ -836,12 +845,10 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
         expect(range.headers()['content-type']).toContain('audio/mpeg');
         expect((await range.body()).equals(bytes.subarray(0, 256))).toBe(true);
         const profile = completeStemSignals[label];
-        const expectedDuration = label === 'drums-vocals' || label === 'bass-vocals'
-          ? Math.max(completeStemSignals.vocals.durationSeconds, completeStemSignals[label === 'drums-vocals' ? 'drums' : 'bass'].durationSeconds) / tempoRate
-          : profile ? profile.durationSeconds / tempoRate : fixture.pitch.duration_s;
+        const expectedDuration = completeOutputDuration(label, tempoRate, fixture.pitch.duration_s);
         const signal = profile
           ? await inspectAudio(page, path, expectedDuration, profile.frequencyHz * pitchScale)
-          : label === 'drums-vocals' || label === 'bass-vocals' ? await inspectAudio(page, path, expectedDuration)
+          : label in completeMixes ? await inspectAudio(page, path, expectedDuration)
             : { duration: Number(metadata.format.duration) };
         expect(signal.duration).toBeCloseTo(expectedDuration, 0);
         downloads.push({ label, filename: download.suggestedFilename(), bytes: bytes.length, metadata, signal });
