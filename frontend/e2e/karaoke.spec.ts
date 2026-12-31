@@ -104,6 +104,7 @@ function karaokeJob(): JobDTO {
           phrase('Next chorus', 9.5, 12.5), phrase(longLine, 20, 30), phrase('The harbor rests', 34, 35)] },
     },
     pitch: { version: 1, model: 'UI fixture, no inference', source_duration_s: 45, duration_s: 36,
+      beat_grid: { model: 'synthetic-empty-beat-grid', beats: [] },
       pitch_shift_semitones: 1.25, tempo_percent: 125, timestamp_reference: 'output', pitch_reference: 'output',
       word_alignment: 'UI fixture', words: words.map(word => ({ ...word, start_s: word.start_s / 1.25, end_s: word.end_s / 1.25 })),
       tracks: ['lead', 'backing'].map(label => ({ label, notes: label === 'lead'

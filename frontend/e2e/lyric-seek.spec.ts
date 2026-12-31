@@ -19,6 +19,7 @@ test('lyric timestamps seek the correct native source clock without starting pla
       genders: false, lead_backing: false, drums: false, pitch_semitones: 0, tempo_percent: 125 },
     manifest: [output.manifest],
     pitch: { version: 1, model: 'fixture', source_duration_s: 8, duration_s: 6.4, pitch_shift_semitones: 0,
+      beat_grid: { model: 'synthetic-empty-beat-grid', beats: [] },
       tempo_percent: 125, timestamp_reference: 'output', pitch_reference: 'output', word_alignment: null, words: [],
       tracks: [{ label: 'vocals', notes: [{ start_s: 0, end_s: 6, midi: 60, frequency_hz: 261.6, note: 'C4', cents: 0, confidence: 1, word_indices: [] }] }] },
   };

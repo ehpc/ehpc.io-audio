@@ -55,6 +55,7 @@ const ResultsPanel: Component<ResultsViewProps> = props => {
   let seekToken = 0;
   const [analyzingBeats, setAnalyzingBeats] = createSignal(false);
   const [beatError, setBeatError] = createSignal("");
+  const requestedBeats = new Set<string>();
   const analyzeSelectedBeats = async (job: JobDTO) => {
     if (!props.onAnalyzeBeats || analyzingBeats()) return;
     setAnalyzingBeats(true);
@@ -151,6 +152,15 @@ const ResultsPanel: Component<ResultsViewProps> = props => {
     const variant = karaoke();
     return variant ? work(variant.karaoke_work_id, variant.karaoke_revision, variant.originalReference) : undefined;
   };
+  createEffect(() => {
+    const job = karaokeJob();
+    if (!job?.pitch || job.status !== "done" || job.pitch.beat_grid != null ||
+      !props.onAnalyzeBeats || props.detail.summary.active_work_ids.length || analyzingBeats()) return;
+    const key = targetIdentity(karaoke()!);
+    if (requestedBeats.has(key)) return;
+    requestedBeats.add(key);
+    void analyzeSelectedBeats(job);
+  });
   const targetIdentity = (variant: KaraokeVariant) => JSON.stringify([props.detail.summary.id, variantKey(variant), variant.karaoke_work_id, variant.karaoke_revision, Boolean(variant.originalReference)]);
   const navigateToKaraoke = (variant: KaraokeVariant, seconds: number) => {
     setKaraokeKey(variantKey(variant));
@@ -203,10 +213,8 @@ const ResultsPanel: Component<ResultsViewProps> = props => {
           <Show when={karaokeVariants().length > 1}><label class="block">Karaoke version <select aria-label="Karaoke version" value={variantKey(karaoke()!)} onChange={event => { setLyricSeek(undefined); setKaraokeKey(event.currentTarget.value); }}><For each={karaokeVariants()}>{variant => <option value={variantKey(variant)}>{variant.originalReference ? "Original · " : ""}{variantLabel(variant)}</option>}</For></select></label></Show>
           <Show when={karaoke()?.originalReference}><p class="text-xs text-muted-foreground">Original recording at its original pitch and tempo. Isolated backing tracks are available in generated versions.</p></Show>
           <Show when={karaokeJob()} fallback={<Show when={!errors()[cacheKey(karaoke()?.karaoke_work_id, karaoke()?.karaoke_revision, karaoke()?.originalReference)]}><p role="status">Loading karaoke…</p></Show>}>{job => <>
-            <Show when={!job().pitch?.beat_grid?.beats.length && props.onAnalyzeBeats}>
-              <Button type="button" variant="outline" disabled={analyzingBeats()} onClick={() => void analyzeSelectedBeats(job())}>{analyzingBeats() ? "Starting beat analysis…" : "Analyze beats"}</Button>
-              <Show when={beatError()}><p role="alert">{beatError()}</p></Show>
-            </Show>
+            <Show when={analyzingBeats()}><p role="status">Preparing karaoke beats automatically…</p></Show>
+            <Show when={beatError()}><p role="alert">Automatic beat analysis failed: {beatError()}</p></Show>
             <PitchView job={job()} outputs={karaoke()?.outputs ?? []} originalWorkId={props.detail.summary.original_work_id} originalReference={karaoke()?.originalReference} lyricSeek={karaoke() && lyricSeek()?.target === targetIdentity(karaoke()!) ? lyricSeek() : undefined} />
           </>}</Show>
         </CardContent></Card>

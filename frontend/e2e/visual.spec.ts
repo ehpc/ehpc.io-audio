@@ -666,7 +666,10 @@ for (const viewport of [mobile, desktop]) {
     await page.setViewportSize(viewport);
     await page.goto('/');
     const source = await readFile(resolve(process.env.E2E_REPO_ROOT!, 'tests/fixtures/auld-lang-syne-full.ogg'));
-    const fixture = await readFile(resolve(process.env.E2E_REPO_ROOT!, 'frontend/e2e/fixtures/pitch-visual-window.json'), 'utf8');
+    const fixture = JSON.parse(await readFile(resolve(process.env.E2E_REPO_ROOT!, 'frontend/e2e/fixtures/pitch-visual-window.json'), 'utf8'));
+    fixture.pitch.beat_grid = { model: 'synthetic-visual-beats', beats: [12, 12.5, 13, 13.5, 14].map(time_s => ({
+      time_s, is_downbeat: time_s === 12 || time_s === 14, confidence: null,
+    })) };
     const response = await page.request.post('/api/jobs', { headers: { Origin: process.env.E2E_BASE_URL! }, multipart: {
       file: { name: 'auld-lang-syne-full.ogg', mimeType: 'audio/ogg', buffer: Buffer.concat([source, randomBytes(16)]) },
       detect_pitch: 'true', extract_lyrics: 'true', pitch_semitones: '1.25', tempo_percent: '125',
@@ -674,12 +677,14 @@ for (const viewport of [mobile, desktop]) {
     expect(response.ok()).toBe(true);
     const id = (await response.json()).work_id as number;
     execFileSync('uv', ['run', 'python', '-c', publishTimeline, String(id)], {
-      cwd: process.env.E2E_REPO_ROOT!, input: fixture,
+      cwd: process.env.E2E_REPO_ROOT!, input: JSON.stringify(fixture),
       env: { ...process.env, DATA_DIR: process.env.E2E_DATA_DIR! },
     });
     await page.reload();
     const view = page.getByRole('region', { name: 'Karaoke with pitches', exact: true });
     await expect(view).toBeVisible();
+    await expect(view.locator('.pitch-time-grid')).toHaveCount(0);
+    await expect(view.locator('.pitch-svg .pitch-beat')).toHaveCount(5);
     const player = view.locator('audio[controls]');
     // Exercise the real HTTP source; native control paint is browser-owned.
     await player.evaluate(element => {

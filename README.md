@@ -631,8 +631,8 @@ On a cold cache, the instrumental and drum/bass/other separation models add
 processing work. Compatible already-computed stages are reused from cache;
 this is not a promise that the additional outputs are cost-free.
 
-**Show beat grid** toggles detected beats, with downbeats emphasized.
-Older analyses offer **Analyze beats**, reusing available source and stem caches.
+**Show beat grid** toggles detected beats, with downbeats emphasized. While visible, beat lines replace the full-height seconds grid; timestamps remain on the ruler.
+Karaoke analyzes beats automatically, including older analyses without a beat grid, reusing available source and stem caches.
 The **Metronome** icon before the microphone enables accented clicks at those
 same beat positions. Pauses, seeks, loops and tempo adjustments keep clicks
 on the playback clock.

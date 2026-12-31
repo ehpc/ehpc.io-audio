@@ -1,5 +1,6 @@
 {
   "pitch": {
+    "beat_grid": { "model": "synthetic-empty-beat-grid", "beats": [] },
     "source_duration_s": 141.5456875,
     "duration_s": 113.23655000000001,
     "tracks": [

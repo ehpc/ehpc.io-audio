@@ -18,6 +18,7 @@ test('opening karaoke requests only its selected audio before playback', async (
       genders: false, lead_backing: false, drums: false, pitch_semitones: 0, tempo_percent: 100 },
     manifest: outputs.map(ref => ref.manifest),
     pitch: { version: 1, model: 'fixture', source_duration_s: 60, duration_s: 60, pitch_shift_semitones: 0,
+      beat_grid: { model: 'synthetic-empty-beat-grid', beats: [] },
       tempo_percent: 100, timestamp_reference: 'output', pitch_reference: 'output', word_alignment: null,
       words: [], tracks: [{ label: 'vocals', notes: [] }] },
   };

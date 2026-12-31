@@ -1208,14 +1208,14 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
         <Show when={recoveryError()}><p role="alert" class="text-sm text-destructive">{recoveryError()}</p></Show>
       </Show>
       <MicrophoneTuner onSample={sampleVoice} musicalKey={activeKey()} leading={
-        <Tooltip text={analysis().beat_grid?.beats.length ? "Play detected beats as a metronome" : "Analyze beats to enable the metronome."}>
+        <Tooltip text={analysis().beat_grid?.beats.length ? "Play detected beats as a metronome" : "The metronome becomes available when automatic karaoke beat analysis detects beats."}>
           <TooltipButton type="button" variant={metronomeEnabled() ? "secondary" : "outline"} class="mic-tuner-button" aria-label="Metronome" aria-pressed={metronomeEnabled()} disabled={!analysis().beat_grid?.beats.length} onClick={toggleMetronome}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 3h6l5 18H4L9 3Z" /><path d="m12 15 5-9M8 18h8" /><circle cx="12" cy="15" r="1" /></svg>
           </TooltipButton>
         </Tooltip>
       } />
       <Show when={metronomeError()}><p role="alert" class="text-sm text-destructive">{metronomeError()}</p></Show>
-      <Show when={analysis().beat_grid?.beats.length} fallback={<p class="text-xs text-muted-foreground">Beat grid unavailable for this analysis. Analyze beats to enable the metronome.</p>}>
+      <Show when={analysis().beat_grid?.beats.length} fallback={<p class="text-xs text-muted-foreground">No detected beat grid yet. Beats are analyzed automatically for karaoke.</p>}>
         <p class="pitch-beat-legend text-xs text-muted-foreground">Estimated beats · strong lines are detected downbeats; lighter lines are other beats. Model activation confidence is not a calibrated probability. Model: {analysis().beat_grid?.model}</p>
       </Show>
       <p class="pitch-voice-legend text-xs text-muted-foreground">Your voice</p>
@@ -1312,7 +1312,9 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
               </div>
               <svg class="pitch-svg" width={width()} height={pitchHeight()} style={{ left: `${AXIS_WIDTH}px` }} aria-label={`${track()?.label} detected notes`}>
                 <For each={rows()}>{(_, index) => <line x1="0" x2={width()} y1={index() * ROW_HEIGHT} y2={index() * ROW_HEIGHT} class="pitch-grid" />}</For>
-                <For each={ticks()}>{tick => <line x1={tick.seconds * zoom()} x2={tick.seconds * zoom()} y1="0" y2={pitchHeight()} class="pitch-grid" />}</For>
+                <Show when={!showBeats() || !analysis().beat_grid?.beats.length}>
+                  <For each={ticks()}>{tick => <line x1={tick.seconds * zoom()} x2={tick.seconds * zoom()} y1="0" y2={pitchHeight()} class="pitch-grid pitch-time-grid" />}</For>
+                </Show>
                 <Show when={showBeats()}><For each={analysis().beat_grid?.beats ?? []}>{beat =>
                   <line x1={beat.time_s * zoom()} x2={beat.time_s * zoom()} y1="0" y2={pitchHeight()} classList={{ "pitch-beat": true, "pitch-beat-strong": beat.is_downbeat }} data-time={beat.time_s} data-confidence={beat.confidence ?? undefined} pointer-events="none" />
                 }</For></Show>

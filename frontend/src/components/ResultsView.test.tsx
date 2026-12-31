@@ -43,17 +43,37 @@ it("preloads the karaoke owner only, leaving original and stems idle", async () 
   expect(play).not.toHaveBeenCalled();
 });
 
-it("analyzes beats for the selected stored karaoke work and reports failures", async () => {
+it("automatically analyzes missing beats once per selected karaoke revision and reports failures", async () => {
   const analyze = vi.fn().mockRejectedValueOnce(new Error("source unavailable")).mockResolvedValue(undefined);
   render(() => <ResultsView detail={song} onReset={vi.fn()} refreshToken={0} onStaleDetail={vi.fn()} onAnalyzeBeats={analyze} />);
-  const button = await screen.findByRole("button", { name: "Analyze beats" });
-  fireEvent.click(button);
   expect(await screen.findByRole("alert")).toHaveTextContent("source unavailable");
-  expect(analyze).toHaveBeenCalledWith(expect.objectContaining({ id: 12 }));
+  expect(analyze).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 12 }));
+  expect(screen.queryByRole("button", { name: "Analyze beats" })).not.toBeInTheDocument();
   fireEvent.change(screen.getByRole("combobox", { name: "Karaoke version" }), { target: { value: "2:100" } });
-  await vi.waitFor(() => expect(screen.getByRole("region", { name: "Karaoke with pitches" })).toBeVisible());
-  fireEvent.click(screen.getByRole("button", { name: "Analyze beats" }));
   await vi.waitFor(() => expect(analyze).toHaveBeenLastCalledWith(expect.objectContaining({ id: 22 })));
+  fireEvent.change(screen.getByRole("combobox", { name: "Karaoke version" }), { target: { value: "0:100" } });
+  await vi.waitFor(() => expect(screen.getByRole("combobox", { name: "Karaoke version" })).toHaveValue("0:100"));
+  expect(analyze).toHaveBeenCalledTimes(2);
+});
+
+it("waits for active karaoke work before automatically filling missing beats", async () => {
+  const analyze = vi.fn().mockResolvedValue(undefined);
+  const [detail, setDetail] = createSignal({ ...song, summary: { ...song.summary, active_work_ids: [30] } });
+  render(() => <ResultsView detail={detail()} onReset={vi.fn()} refreshToken={0} onStaleDetail={vi.fn()} onAnalyzeBeats={analyze} />);
+  await screen.findByRole("region", { name: "Karaoke with pitches" });
+  expect(analyze).not.toHaveBeenCalled();
+  setDetail(song);
+  await vi.waitFor(() => expect(analyze).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 12 })));
+});
+
+it("does not rerun a completed beat analysis that detected no beats", async () => {
+  const completed = await api.getJob(12);
+  completed.pitch!.beat_grid = { model: "fixture", beats: [] };
+  vi.mocked(api.getJob).mockResolvedValueOnce(completed);
+  const analyze = vi.fn();
+  render(() => <ResultsView detail={{ ...song, variants: [song.variants[0]] }} onReset={vi.fn()} refreshToken={0} onStaleDetail={vi.fn()} onAnalyzeBeats={analyze} />);
+  await screen.findByRole("region", { name: "Karaoke with pitches" });
+  expect(analyze).not.toHaveBeenCalled();
 });
 
 it("preloads audio-only primary and releases it when navigating to another song", () => {

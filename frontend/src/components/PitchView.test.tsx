@@ -425,6 +425,24 @@ it("keeps a real beat grid visible even when the selected vocal has no notes", (
   expect(document.querySelectorAll(".pitch-beat-strong")).toHaveLength(1);
 });
 
+it("shows one vertical grid at a time while keeping timestamp labels and pitch rows", () => {
+  const source = job();
+  source.pitch = { ...pitch, beat_grid: { model: "fixture", beats: [
+    { time_s: 1.2, is_downbeat: true, confidence: null },
+    { time_s: 1.7, is_downbeat: false, confidence: null },
+  ] } };
+  render(() => <PitchView job={source} />);
+  const ruler = screen.getByRole("slider", { name: "Pitch timeline position" });
+  const labels = ruler.textContent;
+  expect(document.querySelectorAll(".pitch-time-grid")).toHaveLength(0);
+  expect(document.querySelectorAll(".pitch-svg .pitch-beat")).toHaveLength(2);
+  expect(document.querySelectorAll(".pitch-svg .pitch-grid").length).toBeGreaterThan(0);
+  fireEvent.click(screen.getByRole("checkbox", { name: "Show beat grid" }));
+  expect(document.querySelectorAll(".pitch-time-grid").length).toBeGreaterThan(0);
+  expect(document.querySelectorAll(".pitch-svg .pitch-beat")).toHaveLength(0);
+  expect(ruler.textContent).toBe(labels);
+});
+
 it("enables the metronome beside the microphone and gates it on the active output clock", () => {
   const source = job();
   source.pitch = { ...pitch, beat_grid: { model: "fixture", beats: [{ time_s: 4, is_downbeat: true, confidence: null }] } };
@@ -468,7 +486,7 @@ it("enables the metronome beside the microphone and gates it on the active outpu
 it("explains why the metronome is disabled without a detected beat grid", () => {
   render(() => <PitchView job={job()} />);
   expect(screen.getByRole("button", { name: "Metronome" })).toBeDisabled();
-  expect(screen.getByText(/Analyze beats to enable the metronome/)).toBeVisible();
+  expect(screen.getByText(/Beats are analyzed automatically for karaoke/)).toBeVisible();
 });
 
 it("keeps a paused manual vertical browse through source and track updates until explicit resume", () => {

@@ -27,6 +27,7 @@ export function lyricFixture(original: JobDTO, language: LyricCase): JobDTO {
   const notes = language.words.map((_word, i) => ({ start_s: 4 + i * 1.5, end_s: 5.5 + i * 1.5,
     midi: 66, frequency_hz: 440 * 2 ** ((66 - 69) / 12), confidence: null, note: 'Gb4', cents: null, word_indices: [i] }));
   job.pitch = { version: 2, model: 'synthetic-ui-notes', source_duration_s: 45, duration_s: 36,
+    beat_grid: { model: 'synthetic-empty-beat-grid', beats: [] },
     pitch_shift_semitones: 0, tempo_percent: 125, timestamp_reference: 'output', pitch_reference: 'output', word_alignment: 'synthetic-ui-timing',
     words: job.transcript.words!.map(word => ({ ...word, start_s: word.start_s / 1.25, end_s: word.end_s / 1.25 })),
     tracks: [{ label: 'vocals', notes, contour_model: 'synthetic-ui-contour',
