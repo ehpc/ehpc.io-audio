@@ -713,9 +713,9 @@ for (const viewport of [
         const guide = guideLayer.locator(`g[data-note="${name}"]`).first();
         await timeline.scrollIntoViewIfNeeded();
         const beforeCapture = await rectGeometry(guide);
-        await timeline.evaluate((element, centerY) => {
-          element.scrollTop = Math.max(0, element.scrollTop + centerY - element.clientHeight / 2);
-        }, beforeCapture.centerY);
+        const height = await timeline.evaluate(element => element.clientHeight);
+        await timeline.hover();
+        await page.mouse.wheel(0, beforeCapture.centerY - height / 2);
         await expect.poll(async () => {
           const geometry = await rectGeometry(guide);
           const height = await timeline.evaluate(element => element.clientHeight);
