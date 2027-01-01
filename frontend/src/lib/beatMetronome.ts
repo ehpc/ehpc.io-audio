@@ -3,14 +3,23 @@ import type { BeatGridDTO } from "~/api";
 const LOOKAHEAD = 0.12;
 const MIN_LEAD = 0.005;
 const MAX_CLOCK_DRIFT = 0.08;
+export const MAX_METRONOME_VOLUME = 2;
 
 /** Schedule detected output-clock events against the active media clock, never a BPM estimate. */
 export class BeatMetronome {
   private next = 0;
   private anchor?: { output: number; clock: number; rate: number };
   private voices = new Set<{ oscillator: OscillatorNode; gain: GainNode }>();
+  private readonly output: GainNode;
 
-  constructor(private readonly context: AudioContext, private readonly beats: BeatGridDTO["beats"]) {}
+  constructor(private readonly context: AudioContext, private readonly beats: BeatGridDTO["beats"]) {
+    this.output = context.createGain();
+    this.output.connect(context.destination);
+  }
+
+  setVolume(volume: number) {
+    this.output.gain.setValueAtTime(Math.max(0, Math.min(MAX_METRONOME_VOLUME, volume)), this.context.currentTime);
+  }
 
   cancel() {
     for (const voice of this.voices) {
@@ -57,7 +66,7 @@ export class BeatMetronome {
       gain.gain.exponentialRampToValueAtTime(beat.is_downbeat ? 0.25 : 0.10, start + 0.003);
       gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.045);
       oscillator.connect(gain);
-      gain.connect(this.context.destination);
+      gain.connect(this.output);
       oscillator.onended = () => { this.voices.delete(voice); oscillator.disconnect(); gain.disconnect(); };
       oscillator.start(start);
       oscillator.stop(start + 0.05);
@@ -66,6 +75,7 @@ export class BeatMetronome {
 
   dispose() {
     this.cancel();
+    this.output.disconnect();
     void this.context.close();
   }
 }

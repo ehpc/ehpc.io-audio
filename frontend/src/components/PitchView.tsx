@@ -7,7 +7,8 @@ import { NOTE_NAMES, noteName } from "~/lib/pitchNotes";
 import { LivePitchTrace } from "~/lib/livePitchTrace";
 import type { MicrophonePitch } from "~/lib/microphonePitch";
 import { sameMediaSession } from "~/lib/mediaSession";
-import { BeatMetronome } from "~/lib/beatMetronome";
+import { BeatMetronome, MAX_METRONOME_VOLUME } from "~/lib/beatMetronome";
+import { MetronomePulse } from "~/lib/metronomePulse";
 import { DEFAULT_TIMING_VOLUME, TimingAudio, TimingAudioOutput } from "~/lib/timingAudio";
 import { lexicalMatches, lyricPitchAssociation, lyricPitchAssociations } from "~/lib/karaoke";
 import { transposeKey } from "~/lib/music";
@@ -37,6 +38,8 @@ const ZOOM_STEP = 20;
 const MAX_REFERENCE_SHIFT = 24;
 const OCTAVE = 12;
 const AXIS_PADDING = 2;
+const VERTICAL_LOOKAHEAD_SECONDS = 0.5;
+const VERTICAL_VISIBLE_FRACTION = 0.9;
 const OCTAVE_OFFSETS = [-OCTAVE, OCTAVE];
 const HINT_LEVELS: LearningHint[] = ["full", "partial", "first", "hidden"];
 
@@ -123,6 +126,10 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
   const [follow, setFollow] = createSignal(true);
   const [metronomeEnabled, setMetronomeEnabled] = createSignal(false);
   const [metronomeError, setMetronomeError] = createSignal("");
+  const [metronomeVolume, setMetronomeVolume] = createSignal(100);
+  const metronomeDisplay = createMemo(() => metronomeEnabled()
+    ? new MetronomePulse(analysis().beat_grid?.beats ?? []) : null);
+  const metronomePulse = createMemo(() => metronomeDisplay()?.at(position()) ?? null);
   let metronome: BeatMetronome | undefined;
   let metronomeGeneration = 0;
   const [showBeats, setShowBeats] = createSignal(true);
@@ -168,9 +175,11 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
   const [traceRevision, setTraceRevision] = createSignal(0);
   const [visibleLeft, setVisibleLeft] = createSignal(0);
   const [visibleWidth, setVisibleWidth] = createSignal(0);
-  let mediaAdvancing = false;
+  const [mediaAdvancing, setMediaAdvancing] = createSignal(false);
+  const metronomeRunning = () => mediaAdvancing() && !nativePaused() && !seeking()
+    && !pendingReference() && !playbackLoading() && !timingStarting();
   const sampleVoice = (pitch: MicrophonePitch | null, listening: boolean) => {
-    if (!listening || !audio || !mediaAdvancing || audio.paused || audio.ended || audio.seeking || audio.error) {
+    if (!listening || !audio || !mediaAdvancing() || audio.paused || audio.ended || audio.seeking || audio.error) {
       trace.break();
       return;
     }
@@ -297,7 +306,7 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
   const stopPlaybackClock = () => {
     if (playbackFrame !== undefined) cancelAnimationFrame(playbackFrame);
     playbackFrame = undefined;
-    mediaAdvancing = false;
+    setMediaAdvancing(false);
     metronome?.cancel();
     trace.break();
     if (audio) syncNativePlayback();
@@ -311,7 +320,7 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
       const range = loop();
       if (range && audio.currentTime >= Math.min(toAudioTime(range.end), mediaLimit())) seek(range.start);
       updatePosition();
-      if (mediaAdvancing && !audio.seeking && !seeking() && !pendingReference() && !playbackLoading() && !timingStarting()) {
+      if (metronomeRunning() && !audio.seeking) {
         metronome?.tick(fromAudioTime(audio.currentTime), audio.playbackRate / (activeSourceClock() ? analysis().tempo_percent / 100 : 1), loop()?.end);
       } else metronome?.cancel();
       timingAudio?.tick();
@@ -623,7 +632,7 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
     updatePosition();
     if (!audio.paused) {
       startPlaybackClock();
-      mediaAdvancing = audio.readyState >= 3 && !audio.seeking;
+      setMediaAdvancing(audio.readyState >= 3 && !audio.seeking);
     }
     if (candidate.timingEntry) startTimingCompanion();
   };
@@ -997,15 +1006,31 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
     const active: number[] = [];
     const vocal = vocalTrack();
     const targetNotes = vocal ? vocal.notes : notes();
+    const forecast = audio && !audio.paused
+      ? fromAudioTime(toAudioTime(time) + VERTICAL_LOOKAHEAD_SECONDS * audio.playbackRate) : time;
+    const range = loop();
+    const loopEnd = range && time >= range.start ? range.end : Infinity;
+    let nextOnset = Infinity;
     for (const note of targetNotes) {
-      if (note.start_s <= time && time < note.end_s) active.push(Math.round(note.midi + (vocal ? referenceShift() : 0)));
+      if (note.start_s > time && note.start_s <= forecast && note.start_s < loopEnd) nextOnset = Math.min(nextOnset, note.start_s);
+    }
+    const targetTime = Number.isFinite(nextOnset) ? nextOnset : time;
+    for (const note of targetNotes) {
+      if (note.start_s <= targetTime && targetTime < note.end_s) active.push(Math.round(note.midi + (vocal ? referenceShift() : 0)));
     }
     if (!active.length) { cancelVerticalFollow(); return; }
     const usable = Math.max(0, viewport.clientHeight - 32 - (hasWordLane() ? 64 : 0) - (lyricLines().length ? 64 : 0));
+    if (!usable) { cancelVerticalFollow(); return; }
     const low = Math.min(...active), high = Math.max(...active);
-    const center = (high - low + 1) * ROW_HEIGHT <= usable
-      ? (low + high) / 2
+    const fits = (high - low + 1) * ROW_HEIGHT <= usable * VERTICAL_VISIBLE_FRACTION;
+    const center = fits ? (low + high) / 2
       : active.sort((left, right) => left - right)[Math.floor((active.length - 1) / 2)];
+    const top = (rows()[0] - (fits ? high : center)) * ROW_HEIGHT;
+    const bottom = (rows()[0] - (fits ? low : center) + 1) * ROW_HEIGHT;
+    const margin = usable * (1 - VERTICAL_VISIBLE_FRACTION) / 2;
+    const inside = (scrollTop: number) => top >= scrollTop + margin && bottom <= scrollTop + usable - margin;
+    if (verticalFrame !== undefined && verticalTarget !== undefined && inside(verticalTarget)) return;
+    if (inside(viewport.scrollTop)) { cancelVerticalFollow(); return; }
     const target = Math.max(0, Math.min(viewport.scrollHeight - viewport.clientHeight,
       (rows()[0] - center + 0.5) * ROW_HEIGHT - usable / 2));
     if (verticalTarget !== undefined && Math.abs(verticalTarget - target) < 1) return;
@@ -1072,6 +1097,7 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
     try {
       const context = new AudioContext();
       metronome = new BeatMetronome(context, grid.beats);
+      metronome.setVolume(metronomeVolume() / 100);
       setMetronomeEnabled(true);
       void context.resume().catch(error => {
         if (generation !== metronomeGeneration) return;
@@ -1208,11 +1234,33 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
         <Show when={recoveryError()}><p role="alert" class="text-sm text-destructive">{recoveryError()}</p></Show>
       </Show>
       <MicrophoneTuner onSample={sampleVoice} musicalKey={activeKey()} leading={
-        <Tooltip text={analysis().beat_grid?.beats.length ? "Play detected beats as a metronome" : "The metronome becomes available when automatic karaoke beat analysis detects beats."}>
-          <TooltipButton type="button" variant={metronomeEnabled() ? "secondary" : "outline"} class="mic-tuner-button" aria-label="Metronome" aria-pressed={metronomeEnabled()} disabled={!analysis().beat_grid?.beats.length} onClick={toggleMetronome}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 3h6l5 18H4L9 3Z" /><path d="m12 15 5-9M8 18h8" /><circle cx="12" cy="15" r="1" /></svg>
-          </TooltipButton>
-        </Tooltip>
+        <div class="pitch-metronome">
+          <Tooltip text={analysis().beat_grid?.beats.length ? "Play detected beats as a metronome" : "The metronome becomes available when automatic karaoke beat analysis detects beats."}>
+            <TooltipButton type="button" variant={metronomeEnabled() ? "secondary" : "outline"} class="mic-tuner-button" aria-label="Metronome" aria-pressed={metronomeEnabled()} disabled={!analysis().beat_grid?.beats.length} onClick={toggleMetronome}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 3h6l5 18H4L9 3Z" /><path d="m12 15 5-9M8 18h8" /><circle cx="12" cy="15" r="1" /></svg>
+            </TooltipButton>
+          </Tooltip>
+          <Show when={metronomeEnabled()}>
+            <div class="pitch-metronome-panel">
+              <Show when={metronomePulse()}>{pulse => <>
+                <div class="pitch-metronome-dots" role="group" aria-label="Metronome beat indicators">
+                  <For each={pulse().beats}>{(beat, index) => {
+                    const active = () => metronomeRunning() && pulse().activeIndex === index();
+                    return <span role="img" aria-label={`${beat.is_downbeat ? "Strong beat" : "Beat"} ${index() + 1}`}
+                      class="pitch-metronome-dot" classList={{ "pitch-metronome-dot-strong": beat.is_downbeat, "pitch-metronome-dot-active": active() }}
+                      data-active={active()} aria-current={active() ? "step" : undefined} />;
+                  }}</For>
+                </div>
+                <Show when={!pulse().meterKnown}><span class="pitch-metronome-help">Bar length unavailable</span></Show>
+              </>}</Show>
+              <label class="pitch-metronome-volume">
+                <span>Volume</span><output>{metronomeVolume()}%</output>
+                <input type="range" min="0" max={MAX_METRONOME_VOLUME * 100} step="5" value={metronomeVolume()} aria-label="Metronome volume"
+                  onInput={event => { const volume = Number(event.currentTarget.value); setMetronomeVolume(volume); metronome?.setVolume(volume / 100); }} />
+              </label>
+            </div>
+          </Show>
+        </div>
       } />
       <Show when={metronomeError()}><p role="alert" class="text-sm text-destructive">{metronomeError()}</p></Show>
       <Show when={analysis().beat_grid?.beats.length} fallback={<p class="text-xs text-muted-foreground">No detected beat grid yet. Beats are analyzed automatically for karaoke.</p>}>
@@ -1479,9 +1527,9 @@ const PitchTimeline: Component<PitchViewProps> = (props) => {
               if (pending?.phase === "playing") cancelReference(false);
               startPlaybackClock();
             }}
-            onPlaying={event => { if (event.currentTarget === audio) { mediaAdvancing = true; setPlaybackLoading(false); } }}
-            onWaiting={event => { if (event.currentTarget === audio) { mediaAdvancing = false; metronome?.cancel(); if (!audio.paused) setPlaybackLoading(true); trace.break(); } }}
-            onStalled={event => { if (event.currentTarget === audio) { mediaAdvancing = false; metronome?.cancel(); } }}
+            onPlaying={event => { if (event.currentTarget === audio) { setMediaAdvancing(true); setPlaybackLoading(false); } }}
+            onWaiting={event => { if (event.currentTarget === audio) { setMediaAdvancing(false); metronome?.cancel(); if (!audio.paused) setPlaybackLoading(true); trace.break(); } }}
+            onStalled={event => { if (event.currentTarget === audio) { setMediaAdvancing(false); metronome?.cancel(); } }}
             onPause={event => { if (event.currentTarget === audio) { playAttempt++; setPlaybackLoading(false); setTimingStarting(false); cancelVerticalFollow(); stopPlaybackClock(); } }}
             onEnded={event => {
               if (event.currentTarget !== audio) return;

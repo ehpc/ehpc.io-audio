@@ -422,6 +422,17 @@ html:has(.job-dock), html:has(.outputs-navigation:not([hidden])), html:has(.outp
 .pitch-beat-strong { stroke-opacity: .65; stroke-width: 2; }
 .pitch-beat-lane { position: absolute; top: 0; bottom: 0; width: 1px; background: hsl(var(--primary) / .24); pointer-events: none; }
 .pitch-beat-lane-strong { width: 2px; background: hsl(var(--primary) / .65); }
+.pitch-metronome { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; align-self: flex-start; }
+.pitch-metronome-panel { display: flex; flex-direction: column; gap: 6px; width: 150px; max-width: 100%; }
+.mic-tuner:has(.pitch-metronome-panel) { align-items: flex-start; }
+.pitch-metronome-dots { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 12px; }
+.pitch-metronome-dot { flex: 0 0 10px; height: 10px; border-radius: 50%; border: 1px solid hsl(var(--muted-foreground)); background: hsl(var(--muted)); opacity: .55; }
+.pitch-metronome-dot-strong { border-color: hsl(var(--primary)); }
+.pitch-metronome-dot-active { background: hsl(var(--foreground)); opacity: 1; box-shadow: 0 0 6px hsl(var(--foreground) / .4); }
+.pitch-metronome-dot-strong.pitch-metronome-dot-active { background: hsl(var(--primary)); box-shadow: 0 0 6px hsl(var(--primary) / .4); }
+.pitch-metronome-volume { display: grid; grid-template-columns: 1fr auto; gap: 4px; align-items: center; font-size: 11px; color: hsl(var(--muted-foreground)); }
+.pitch-metronome-volume input { grid-column: 1 / -1; width: 100%; min-height: 20px; accent-color: hsl(var(--primary)); }
+.pitch-metronome-help { font-size: 11px; color: hsl(var(--muted-foreground)); }
 .pitch-note { cursor: pointer; }
 .pitch-note rect { fill: hsl(var(--primary)); fill-opacity: .66; stroke: hsl(var(--primary)); }
 .pitch-note-unverified rect { stroke-dasharray: 4 3; }

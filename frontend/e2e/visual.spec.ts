@@ -789,6 +789,16 @@ for (const viewport of [mobile, desktop]) {
       (element as HTMLAudioElement).readyState >= 2)).toBe(true);
     await selectNoteFrame(payload.tempo_percent / 100);
     await compare(page.locator('#song-karaoke'), info, `vocal-melody-${viewport.width}-original.png`, [player]);
+    const metronome = view.getByRole('button', { name: 'Metronome', exact: true });
+    await metronome.click();
+    const metronomeVolume = view.getByRole('slider', { name: 'Metronome volume' });
+    await metronomeVolume.focus();
+    await metronomeVolume.press('End');
+    for (let step = 0; step < 10; step++) await metronomeVolume.press('ArrowLeft');
+    await expect(metronomeVolume).toHaveValue('150');
+    await expect(view.getByRole('group', { name: 'Metronome beat indicators' }).getByRole('img')).toHaveCount(4);
+    await compare(view.locator('.pitch-metronome'), info, `metronome-panel-${viewport.width}.png`);
+    await metronome.click();
   });
 }
 

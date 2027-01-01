@@ -187,19 +187,26 @@ for (const width of [390, 1440]) {
   test(`detected beat grid and three-stem backing follow the output clock at ${width}px`, async ({ page }, info) => {
     test.setTimeout(120_000);
     await page.setViewportSize({ width, height: 844 });
+    await page.addInitScript(() => {
+      const NativeAudioContext = window.AudioContext;
+      const gains: GainNode[] = [];
+      Object.defineProperty(window, '__rhythmGains', { value: gains });
+      window.AudioContext = class extends NativeAudioContext {
+        override createGain() { const gain = super.createGain(); gains.push(gain); return gain; }
+      };
+    });
     await page.goto('/');
     const root = process.env.E2E_REPO_ROOT!;
     const source = await readFile(resolve(root, 'tests/fixtures/auld-lang-syne-full.ogg'));
     const fixture = JSON.parse(await readFile(resolve(root, 'frontend/e2e/fixtures/pitch-visual-window.json'), 'utf8'));
     fixture.three_stem = true;
-    fixture.pitch.beat_grid = { model: 'fixture', beats: [
-      { time_s: 1, is_downbeat: false, confidence: 0.4 },
-      { time_s: 1.7, is_downbeat: true, confidence: 0.8 },
-      { time_s: 2.4, is_downbeat: false, confidence: null },
-    ] };
+    fixture.pitch.beat_grid = { model: 'fixture', beats: [1, 1.7, 2.4, 3.1, 3.8, 4.5, 5.2, 5.9, 6.6].map(time_s => ({
+      time_s, is_downbeat: time_s === 1 || time_s === 3.8 || time_s === 5.9, confidence: null,
+    })) };
     fixture.pitch.tracks[0].notes = [
       { ...fixture.pitch.tracks[0].notes[0], start_s: 1, end_s: 4, midi: 60, note: 'C4' },
-      { ...fixture.pitch.tracks[0].notes[0], start_s: 5, end_s: 8, midi: 84, note: 'C6' },
+      { ...fixture.pitch.tracks[0].notes[0], start_s: 5, end_s: 6, midi: 84, note: 'C6' },
+      { ...fixture.pitch.tracks[0].notes[0], start_s: 6, end_s: 8, midi: 85, note: 'C#6' },
     ];
     fixture.pitch.tracks[0].contour = [
       { time_s: 1.2, frequency_hz: 523.25, confidence: 0.9 },
@@ -214,8 +221,8 @@ for (const width of [390, 1440]) {
     execFileSync('uv', ['run', 'python', '-c', seed, String(id)], { cwd: root, input: JSON.stringify(fixture), env: { ...process.env, UV_NO_SYNC: '1', DATA_DIR: process.env.E2E_DATA_DIR! } });
     await page.reload();
     const timeline = page.getByRole('region', { name: 'Scrollable vocal melody timeline' });
-    await expect(timeline.locator('.pitch-beat')).toHaveCount(3);
-    await expect(timeline.locator('.pitch-beat-strong')).toHaveCount(1);
+    await expect(timeline.locator('.pitch-beat')).toHaveCount(9);
+    await expect(timeline.locator('.pitch-beat-strong')).toHaveCount(3);
     const mix = page.getByRole('button', { name: 'Drums + Bass + Vocals' });
     const metronome = page.getByRole('button', { name: 'Metronome' });
     const microphone = page.getByRole('button', { name: 'Start microphone pitch detection' });
@@ -223,8 +230,14 @@ for (const width of [390, 1440]) {
     expect(await metronome.evaluate((element, mic) => Boolean(element.compareDocumentPosition(mic) & Node.DOCUMENT_POSITION_FOLLOWING), await microphone.elementHandle())).toBe(true);
     await metronome.click();
     await expect(metronome).toHaveAttribute('aria-pressed', 'true');
-    await metronome.click();
-    await expect(metronome).toHaveAttribute('aria-pressed', 'false');
+    const indicators = page.getByRole('group', { name: 'Metronome beat indicators' });
+    await expect(indicators.getByRole('img')).toHaveCount(4);
+    const volume = page.getByRole('slider', { name: 'Metronome volume' });
+    await volume.focus();
+    await volume.press('End');
+    for (let step = 0; step < 10; step++) await volume.press('ArrowLeft');
+    await expect(volume).toHaveValue('150');
+    expect(await page.evaluate(() => (window as Window & { __rhythmGains: GainNode[] }).__rhythmGains[0].gain.value)).toBeCloseTo(1.5);
     await expect(mix).toBeEnabled();
     await mix.click();
     await expect(mix).toHaveAttribute('aria-pressed', 'true');
@@ -237,12 +250,33 @@ for (const width of [390, 1440]) {
     await audio.evaluate((element: HTMLAudioElement) => { element.currentTime = 1.3; });
     await page.waitForTimeout(350);
     expect(await timeline.evaluate(element => element.scrollTop)).toBe(firstRegister);
-    await audio.evaluate((element: HTMLAudioElement) => { element.currentTime = 5.2; });
-    await expect.poll(() => timeline.evaluate(element => element.scrollTop)).not.toBe(firstRegister);
+    await timeline.evaluate(element => {
+      const audio = document.querySelector('.pitch-view audio:not([hidden])') as HTMLAudioElement;
+      const samples: { time: number; top: number }[] = [];
+      Object.defineProperty(element, '__registerSamples', { value: samples });
+      element.addEventListener('scroll', () => samples.push({ time: audio.currentTime, top: element.scrollTop }));
+    });
+    await audio.evaluate((element: HTMLAudioElement) => { element.currentTime = 4.2; });
+    await expect.poll(() => timeline.evaluate((element, previous) =>
+      (element as HTMLElement & { __registerSamples: { time: number; top: number }[] }).__registerSamples
+        .some(sample => sample.time >= 4.45 && sample.time < 5 && Math.abs(sample.top - previous) > 1), firstRegister)).toBe(true);
+    await expect.poll(() => audio.evaluate((element: HTMLAudioElement) => element.currentTime)).toBeGreaterThan(5);
+    const highRegister = await timeline.evaluate(element => element.scrollTop);
+    expect(highRegister).not.toBe(firstRegister);
+    await expect(indicators.getByRole('img')).toHaveCount(3);
+    await page.waitForFunction(() => document.querySelector(
+      '[aria-label="Metronome beat indicators"] [aria-label="Beat 3"][data-active="true"]') !== null);
+    await audio.evaluate((element: HTMLAudioElement) => { element.currentTime = 6.1; });
+    await page.waitForTimeout(350);
+    expect(await timeline.evaluate(element => element.scrollTop)).toBe(highRegister);
     await audio.evaluate((element: HTMLAudioElement) => element.pause());
-    await expect(timeline.locator('.pitch-beat-strong')).toHaveAttribute('data-time', '1.7');
+    await expect(indicators.locator('[data-active="true"]')).toHaveCount(0);
+    await expect(timeline.locator('.pitch-beat-strong').first()).toHaveAttribute('data-time', '1');
     await timeline.scrollIntoViewIfNeeded();
     await info.attach('detected-rhythm-and-trio', { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
+    await metronome.click();
+    await expect(metronome).toHaveAttribute('aria-pressed', 'false');
+    await expect(volume).toHaveCount(0);
     await page.getByRole('checkbox', { name: 'Show beat grid' }).uncheck();
     await expect(timeline.locator('.pitch-beat')).toHaveCount(0);
   });

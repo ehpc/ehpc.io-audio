@@ -635,7 +635,11 @@ this is not a promise that the additional outputs are cost-free.
 Karaoke analyzes beats automatically, including older analyses without a beat grid, reusing available source and stem caches.
 The **Metronome** icon before the microphone enables accented clicks at those
 same beat positions. Pauses, seeks, loops and tempo adjustments keep clicks
-on the playback clock.
+on the playback clock. Enabling it shows beat circles beneath the icon: a complete
+detected bar gets one circle per beat, with a distinct strong-beat accent. If the
+bar length is unknown, a single pulse is shown instead of assuming 4/4. Circles
+stop flashing when playback pauses or buffers. The volume slider ranges from
+silent to 200%; 100% preserves the original click level.
 
 **Lyrics with pitches** remains a separate text-output mode: it does not select
 karaoke or expose its internal vocal/lyric-analysis prerequisites as downloads.
@@ -957,12 +961,15 @@ With **Follow playback** enabled, the timeline advances when the playhead passes
 about 75% of the visible note area, excluding the sticky note axis, leaving room
 to see upcoming notes. A manual horizontal pan pauses auto-follow when it moves
 the playhead outside the visible note region; pointer movement or vertical-only
-scrolling does not pause horizontal following. While notes are active, vertical
-following smoothly centers the selected reference track's current pitches. If
-simultaneous notes span more than the usable grid, it centers an actual active
-note; silence leaves the vertical view unchanged. A vertical pan pauses vertical
-following only when all active notes leave the visible grid; returning an active
-note to view or choosing **Resume auto-follow** resumes it. A manual horizontal return that brings the
+scrolling does not pause horizontal following. Vertical following uses detected
+vocal notes when available, not vibrato in the contour or bass notes in a combined
+mode. It anticipates the next note by up to half a second during playback, easing
+toward its register only when it leaves the centered 90% of the usable pitch
+area. Notes already inside that area do not trigger recentering. If simultaneous
+notes cannot fit, it centers an actual detected note; rests hold the register
+until an upcoming note enters the lookahead window. Paused seeks do not anticipate
+future notes. Manual vertical browsing stays put until you resume following;
+a manual horizontal return that brings the
 current playhead back into the visible note region resumes it after the gesture
 finishes; the sticky note axis does not count as visible time.
 The clock moving into a stationary browsed view, seeking, skipping, source

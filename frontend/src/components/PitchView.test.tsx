@@ -233,10 +233,10 @@ function animationFrames() {
   const callbacks = new Map<number, FrameRequestCallback>();
   vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => { callbacks.set(++next, callback); return next; });
   vi.stubGlobal("cancelAnimationFrame", (id: number) => { callbacks.delete(id); });
-  return () => {
+  return (time = 0) => {
     const pending = [...callbacks.values()];
     callbacks.clear();
-    for (const callback of pending) callback(0);
+    for (const callback of pending) callback(time);
   };
 }
 
@@ -285,7 +285,7 @@ it("centers active reference notes smoothly without overriding a manual vertical
   expect(player.viewport.scrollTop).toBe(Number(lowerActiveRect.getAttribute("y")) + 10 - 72);
   expect(player.browsing()).toBe(false);
   const centered = player.viewport.scrollTop;
-  player.time(3.5);
+  player.time(3.4);
   frame(300);
   expect(player.viewport.scrollTop).toBe(centered);
   player.time(2);
@@ -390,6 +390,103 @@ it("holds the register when vocals have only contour samples and no notes", () =
   expect(player.viewport.scrollTop).toBe(180);
 });
 
+it("eases toward an upcoming note half a second before it starts without restarting the motion", () => {
+  const source = job();
+  source.pitch = { ...pitch, tracks: [{ label: "vocals", notes: [{ ...pitch.tracks[0].notes[0], midi: 60, start_s: 3, end_s: 4 }] }] };
+  vi.spyOn(performance, "now").mockReturnValue(0);
+  const frame = animationFrames();
+  const player = scrollPlayer(source);
+  player.viewport.scrollTop = 0;
+  player.time(2.49);
+  frame(250);
+  expect(player.viewport.scrollTop).toBe(0);
+  player.time(2.5);
+  frame(125);
+  const intermediate = player.viewport.scrollTop;
+  expect(intermediate).toBeGreaterThan(0);
+  player.time(2.55);
+  frame(250);
+  expect(player.viewport.scrollTop).toBeGreaterThan(intermediate);
+  const settled = player.viewport.scrollTop;
+  player.time(3.1);
+  frame(500);
+  expect(player.viewport.scrollTop).toBe(settled);
+});
+
+it.each([
+  ["top edge inside", "top", 0, false],
+  ["top edge outside", "top", 1, true],
+  ["bottom edge inside", "bottom", 0, false],
+  ["bottom edge outside", "bottom", -1, true],
+] as const)("only scrolls beyond the centered 90 percent zone: %s", (_name, edge, offset, moves) => {
+  const source = job();
+  source.pitch = { ...pitch, tracks: [{ label: "vocals", notes: [{ ...pitch.tracks[0].notes[0], midi: 60, start_s: 1, end_s: 4 }] }] };
+  vi.spyOn(performance, "now").mockReturnValue(0);
+  const frame = animationFrames();
+  const player = scrollPlayer(source);
+  const rowTop = Number(player.viewport.querySelector(".pitch-note rect")!.getAttribute("y")) - 2;
+  const usable = 144;
+  const start = edge === "top" ? rowTop - usable * 0.05 + offset : rowTop + 24 - usable * 0.95 + offset;
+  player.viewport.scrollTop = start;
+  player.time(2);
+  frame(250);
+  if (moves) expect(player.viewport.scrollTop).not.toBe(start);
+  else expect(player.viewport.scrollTop).toBe(start);
+});
+
+it("does not recenter for an upcoming pitch that remains comfortably visible", () => {
+  const source = job();
+  source.pitch = { ...pitch, tracks: [{ label: "vocals", notes: [
+    { ...pitch.tracks[0].notes[0], midi: 60, start_s: 1, end_s: 2 },
+    { ...pitch.tracks[0].notes[0], midi: 62, start_s: 2, end_s: 3 },
+  ] }] };
+  const frame = animationFrames();
+  const player = scrollPlayer(source);
+  const rowTop = Number(player.viewport.querySelector(".pitch-note rect")!.getAttribute("y")) - 2;
+  player.viewport.scrollTop = rowTop + 12 - 72;
+  const start = player.viewport.scrollTop;
+  player.time(1.6);
+  frame(250);
+  player.time(2.1);
+  frame(500);
+  expect(player.viewport.scrollTop).toBe(start);
+});
+
+it("does not anticipate while paused or follow a note beyond the active loop", () => {
+  const source = job();
+  source.pitch = { ...pitch, tracks: [{ label: "vocals", notes: [{ ...pitch.tracks[0].notes[0], midi: 60, start_s: 2.6, end_s: 4 }] }] };
+  const frame = animationFrames();
+  const player = scrollPlayer(source);
+  player.viewport.scrollTop = 0;
+  player.state.paused = true;
+  fireEvent.seeking(player.audio);
+  player.time(2.3);
+  frame(250);
+  expect(player.viewport.scrollTop).toBe(0);
+  player.state.paused = false;
+  player.time(1.5);
+  fireEvent.keyDown(screen.getByRole("slider", { name: "Pitch timeline position" }), { key: "ArrowRight", shiftKey: true });
+  player.time(2.2);
+  frame(500);
+  expect(player.viewport.scrollTop).toBe(0);
+});
+
+it("scales the anticipatory window with the active media playback rate", () => {
+  const source = job();
+  source.pitch = { ...pitch, tracks: [{ label: "vocals", notes: [{ ...pitch.tracks[0].notes[0], midi: 60, start_s: 3, end_s: 4 }] }] };
+  vi.spyOn(performance, "now").mockReturnValue(0);
+  const frame = animationFrames();
+  const player = scrollPlayer(source);
+  player.viewport.scrollTop = 0;
+  player.time(2.2);
+  frame(250);
+  expect(player.viewport.scrollTop).toBe(0);
+  player.audio.playbackRate = 2;
+  player.time(2.2);
+  frame(250);
+  expect(player.viewport.scrollTop).toBeGreaterThan(0);
+});
+
 it("draws detected beats at output time across zoom, seeks, and backing changes", () => {
   const source = job();
   source.pitch = { ...pitch, beat_grid: { model: "fixture", beats: [
@@ -446,7 +543,8 @@ it("shows one vertical grid at a time while keeping timestamp labels and pitch r
 it("enables the metronome beside the microphone and gates it on the active output clock", () => {
   const source = job();
   source.pitch = { ...pitch, beat_grid: { model: "fixture", beats: [{ time_s: 4, is_downbeat: true, confidence: null }] } };
-  const context = { state: "running", currentTime: 0, resume: vi.fn().mockResolvedValue(undefined), close: vi.fn().mockResolvedValue(undefined) };
+  const context = { state: "running", currentTime: 0, resume: vi.fn().mockResolvedValue(undefined), close: vi.fn().mockResolvedValue(undefined),
+    createGain: () => ({ gain: { setValueAtTime: vi.fn() }, connect: vi.fn(), disconnect: vi.fn() }) };
   vi.stubGlobal("AudioContext", class { constructor() { return context; } });
   const tick = vi.spyOn(BeatMetronome.prototype, "tick").mockImplementation(() => {});
   const cancel = vi.spyOn(BeatMetronome.prototype, "cancel");
@@ -481,6 +579,49 @@ it("enables the metronome beside the microphone and gates it on the active outpu
   fireEvent.click(metronome);
   expect(context.close).toHaveBeenCalledOnce();
   expect(metronome).toHaveAttribute("aria-pressed", "false");
+});
+
+it("shows detected bar dots, flashes only while advancing, and adjusts metronome volume without moving playback", () => {
+  const source = job();
+  source.pitch = { ...pitch, beat_grid: { model: "fixture", beats: [1, 2, 3, 4, 5, 6, 7, 8].map(time_s => ({
+    time_s, is_downbeat: time_s === 1 || time_s === 5 || time_s === 8, confidence: null,
+  })) } };
+  const level = vi.fn();
+  const context = { state: "running", currentTime: 0, resume: vi.fn().mockResolvedValue(undefined), close: vi.fn().mockResolvedValue(undefined),
+    createGain: () => ({ gain: { setValueAtTime: level }, connect: vi.fn(), disconnect: vi.fn() }) };
+  vi.stubGlobal("AudioContext", class { constructor() { return context; } });
+  vi.spyOn(BeatMetronome.prototype, "tick").mockImplementation(() => {});
+  animationFrames();
+  const player = scrollPlayer(source);
+  const button = screen.getByRole("button", { name: "Metronome" });
+  expect(screen.queryByRole("group", { name: "Metronome beat indicators" })).not.toBeInTheDocument();
+  fireEvent.click(button);
+  const indicators = screen.getByRole("group", { name: "Metronome beat indicators" });
+  expect(within(indicators).getAllByRole("img")).toHaveLength(4);
+  fireEvent.play(player.audio);
+  fireEvent.playing(player.audio);
+  player.time(2.02);
+  expect(indicators.querySelectorAll('[data-active="true"]')).toHaveLength(1);
+  expect(within(indicators).getByRole("img", { name: "Beat 2" })).toHaveAttribute("aria-current", "step");
+  const volume = screen.getByRole("slider", { name: "Metronome volume" });
+  fireEvent.input(volume, { target: { value: "150" } });
+  expect(level).toHaveBeenLastCalledWith(1.5, 0);
+  expect(player.audio.currentTime).toBe(2.02);
+  expect(context.close).not.toHaveBeenCalled();
+  fireEvent.waiting(player.audio);
+  expect(indicators.querySelectorAll('[data-active="true"]')).toHaveLength(0);
+  fireEvent.playing(player.audio);
+  player.time(5.02);
+  expect(within(indicators).getAllByRole("img")).toHaveLength(3);
+  expect(within(indicators).getByRole("img", { name: "Strong beat 1" })).toHaveClass("pitch-metronome-dot-strong", "pitch-metronome-dot-active");
+  player.state.paused = true;
+  fireEvent.pause(player.audio);
+  expect(indicators.querySelectorAll('[data-active="true"]')).toHaveLength(0);
+  fireEvent.click(button);
+  expect(screen.queryByRole("slider", { name: "Metronome volume" })).not.toBeInTheDocument();
+  fireEvent.click(button);
+  expect(screen.getByRole("slider", { name: "Metronome volume" })).toHaveValue("150");
+  expect(level).toHaveBeenLastCalledWith(1.5, 0);
 });
 
 it("explains why the metronome is disabled without a detected beat grid", () => {

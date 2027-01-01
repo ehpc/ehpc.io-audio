@@ -4,6 +4,8 @@ import { BeatMetronome } from "./beatMetronome";
 function audioFixture() {
   const voices: { start: ReturnType<typeof vi.fn>; stop: ReturnType<typeof vi.fn>; frequency: ReturnType<typeof vi.fn>; level: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn> }[] = [];
   let clock = 10;
+  const outputLevel = vi.fn();
+  const outputDisconnect = vi.fn();
   const context = {
     get currentTime() { return clock; }, state: "running", destination: {}, close: vi.fn().mockResolvedValue(undefined),
     createOscillator() {
@@ -11,9 +13,13 @@ function audioFixture() {
       voices.push(voice);
       return { type: "", frequency: { setValueAtTime: voice.frequency }, connect: vi.fn(), disconnect: voice.disconnect, start: voice.start, stop: voice.stop, onended: null };
     },
-    createGain() { return { gain: { setValueAtTime: vi.fn(), exponentialRampToValueAtTime: voices.at(-1)!.level }, connect: vi.fn(), disconnect: vi.fn() }; },
+    createGain() {
+      return voices.length
+        ? { gain: { setValueAtTime: vi.fn(), exponentialRampToValueAtTime: voices.at(-1)!.level }, connect: vi.fn(), disconnect: vi.fn() }
+        : { gain: { setValueAtTime: outputLevel }, connect: vi.fn(), disconnect: outputDisconnect };
+    },
   };
-  return { context: context as unknown as AudioContext, voices, advance: (amount: number) => { clock += amount; } };
+  return { context: context as unknown as AudioContext, voices, outputLevel, outputDisconnect, advance: (amount: number) => { clock += amount; } };
 }
 const beats = [
   { time_s: 1, is_downbeat: false, confidence: null },
@@ -66,4 +72,23 @@ it("respects loop boundaries and re-arms on a backwards clock jump", () => {
   player.tick(0.95, 1, 1.2);
   expect(f.voices).toHaveLength(2);
   expect(f.voices[1].frequency.mock.calls[0][0]).toBe(800);
+});
+
+it("changes live output gain without cancelling, duplicating or retiming scheduled clicks", () => {
+  const f = audioFixture();
+  const player = new BeatMetronome(f.context, beats);
+  player.tick(0.95, 1);
+  const start = f.voices[0].start.mock.calls[0][0];
+  player.setVolume(0);
+  expect(f.outputLevel).toHaveBeenLastCalledWith(0, 10);
+  player.setVolume(0.4);
+  expect(f.outputLevel).toHaveBeenLastCalledWith(0.4, 10);
+  player.setVolume(1.5);
+  expect(f.outputLevel).toHaveBeenLastCalledWith(1.5, 10);
+  player.tick(0.95, 1);
+  expect(f.voices).toHaveLength(1);
+  expect(f.voices[0].start).toHaveBeenCalledExactlyOnceWith(start);
+  expect(f.voices[0].stop).toHaveBeenCalledExactlyOnceWith(start + 0.05);
+  player.dispose();
+  expect(f.outputDisconnect).toHaveBeenCalledOnce();
 });
